@@ -6,6 +6,8 @@ import { useRef, useState, useEffect, useCallback } from "react";
 import { useAuth } from "../../lib/AuthContext";
 import { printTicket, previewTicket, getPrintPrefs, setPrintPrefs } from "../../lib/ticket";
 import PushToggle from "../PushToggle";
+import { InstallButton, INSTALL_CSS } from "../single";
+import { registerServiceWorker } from "../../lib/push";
 import Lightbox from "../Lightbox";
 import { openState, localNow } from "../../lib/hours";
 import { API, get, post, patch, put, del, upload, money, todayISO, Ic, STATUS_CONFIG, TYPE_LABELS, PAYMENT_LABELS, UNIT_LABELS, nextStep, payStep, statusLabel } from "./shared";
@@ -530,6 +532,7 @@ export default function RestaurantDashboard() {
   const brandCtx = useBrand();                 // édition Marque Blanche : mode single → carte « Mon application »
   const single = brandCtx.single;
   const [page,setPage]               = useState("dashboard");
+  useEffect(()=>{ registerServiceWorker(); },[]);   // tableau de bord installable sur la tablette ou l'ordinateur du restaurant
   useHistoryPage(page, setPage, { home: "dashboard", pages: ["dashboard","orders","menu","stock","sales","customers","settings"] });   // bouton Retour du téléphone = écran précédent ; rechargement = même écran
   const [restaurant,setRestaurant]   = useState(null);
   const [orders,setOrders]           = useState([]);
@@ -1254,6 +1257,8 @@ export default function RestaurantDashboard() {
                     <p style={{fontSize:13,color:"#64748B",marginBottom:12}}>{user.first_name} {user.last_name} · {user.email}</p>
                     <div style={{display:"flex",gap:10,flexWrap:"wrap"}}>
                       <button className="btn-secondary" onClick={()=>{try{sessionStorage.setItem("pickeatgo_view_client","1");}catch{};window.location.href="/";}}>🏠 Voir le site client</button>
+                      <style>{INSTALL_CSS}</style>
+                      <InstallButton className="btn-secondary" appName={restaurant?.name||"le tableau de bord"} label="📲 Installer sur cet appareil" what="le tableau de bord"/>
                       <button className="btn-secondary" style={{color:"#DC2626"}} onClick={()=>{ ["access","refresh","user"].forEach(k=>localStorage.removeItem(k)); window.location.href="/login"; }}>Se déconnecter</button>
                     </div>
                   </div>

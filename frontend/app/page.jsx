@@ -19,6 +19,7 @@ import { useOrderWebSocket } from "../lib/useWebSocket";
 import { orderApi, apiFetch as coreFetch, apiFetchRaw } from "../lib/api";
 import { useBrand } from "../lib/BrandContext";
 import { SingleHome, SiteFooter, LegalPage, InstallBanner, SINGLE_CSS } from "./single";
+import { registerServiceWorker } from "../lib/push";
 
 /**
  * Génère les horaires de retrait disponibles pour un restaurant donné.
@@ -233,6 +234,7 @@ export default function PickEatGoClient() {
   // Édition Marque Blanche : en mode mono-restaurant, l'accueil est la page du restaurant lié,
   // la recherche et les favoris de restaurants disparaissent, la carte est à /#menu et « À propos » à /#about.
   const brandCtx = useBrand();
+  useEffect(() => { registerServiceWorker(); }, []);          // rend l'application installable dès la première visite, notifications ou non
   const single = brandCtx.single;
   const brand  = brandCtx.brand;
   const MENU   = single ? "menu" : "restaurant";
@@ -686,9 +688,9 @@ export default function PickEatGoClient() {
               ? <div className="loading-menu"><Ic n="loader" s={24} c="#FF6B2C"/><p>Chargement...</p></div>
               : !singleRest
               ? <div className="empty-state"><p style={{fontSize:40}}>📡</p><p className="empty-title">Connexion au restaurant impossible</p><p className="empty-sub">{restoError ? "Le serveur ne répond pas pour le moment. " : ""}Vérifiez votre connexion puis réessayez.</p><button className="sh-order-btn" style={{marginTop:14}} onClick={() => refetchRestos && refetchRestos()}>Réessayer</button></div>
-              : <SingleHome rest={singleRest} brand={brand} reviews={restReviews} reviewsLoading={reviewsLoading}
+              : <><div className="ib-home"><InstallBanner appName={brand.app_name}/></div><SingleHome rest={singleRest} brand={brand} reviews={restReviews} reviewsLoading={reviewsLoading}
                   onOrder={() => singleRest && openRest(singleRest)} onMenu={() => setPage("menu")}
-                  onAbout={() => singleRest && openPublicPage(singleRest)} onLightbox={setLightbox}/>
+                  onAbout={() => singleRest && openPublicPage(singleRest)} onLightbox={setLightbox}/></>
         )}
 
         {/* ══ HOME (mode plateforme) ══ */}

@@ -5,12 +5,13 @@
  *   <SingleHome/>     accueil = page du restaurant : bandeau, slogan, bouton Commander, photos, horaires, avis
  *   <SiteFooter/>     pied de page : coordonnées, réseaux, mentions légales, mention « propulsé par »
  *   <LegalPage/>      mentions légales, conditions de commande, politique de confidentialité
- *   <InstallBanner/>  « Ajouter à l'écran d'accueil » (proposé après la première commande)
+ *   <InstallBanner/>  bannière d'installation (accueil et écran de suivi) ; <InstallButton/> bouton permanent (pied de page)
  *
  * Les styles (classes sh-*, sf-*, lg-*) sont déclarés dans le bloc CSS de page.jsx (SINGLE_CSS).
  */
 import { useEffect, useState } from "react";
 import { socialLinks } from "../lib/brand";
+import { useInstall, INSTALL_STEPS } from "../lib/install";
 
 const DAYS = ["Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche"];
 const Star = ({ on }) => <span style={{ color: on ? "#F59E0B" : "#E2E8F0" }}>★</span>;
@@ -184,6 +185,7 @@ export function SiteFooter({ rest, brand, badge, platformName = "PickEatGo", onA
             <button onClick={onHome}>Accueil</button>
             <button onClick={onAbout}>À propos</button>
             <button onClick={onLegal}>Mentions légales</button>
+            <InstallButton appName={name} />
           </nav>
         </div>
       </div>
@@ -233,49 +235,66 @@ export function LegalPage({ brand, rest, onBack }) {
 
 const INSTALL_KEY = "pickeatgo_install_dismissed";
 
-/** Bannière « Ajouter à l'écran d'accueil » : Android/Chrome via beforeinstallprompt, iOS via l'indication Partager → Sur l'écran d'accueil. */
+/** Marche à suivre pour installer l'application quand le navigateur ne propose pas de bouton. */
+export function InstallHelp({ appName, platform, onClose, what = "l'application" }) {
+  const steps = INSTALL_STEPS[platform] || INSTALL_STEPS.android;
+  return (
+    <div className="ih-overlay" onClick={onClose}>
+      <div className="ih-box" role="dialog" aria-label="Installer l'application" onClick={(e) => e.stopPropagation()}>
+        <p className="ih-title">📲 Installer {appName}</p>
+        <p className="ih-sub">Ajoutez {what} à votre écran d'accueil : elle s'ouvre ensuite comme une application, en plein écran.</p>
+        <ol className="ih-steps">{steps.map((t, i) => <li key={i}>{t}</li>)}</ol>
+        <button className="ih-close" onClick={onClose}>J'ai compris</button>
+      </div>
+    </div>
+  );
+}
+
+/** Bouton « Installer l'application » : fenêtre du navigateur quand elle existe, sinon la marche à suivre. Masqué une fois installée. */
+export function InstallButton({ appName, className = "", label = "📲 Installer l'application", what }) {
+  const { canPrompt, installed, platform, ready, install } = useInstall();
+  const [help, setHelp] = useState(false);
+  if (!ready || installed) return null;
+  const onClick = async () => { if (!(canPrompt && await install())) setHelp(true); };
+  return (<>
+    <button className={className} onClick={onClick}>{label}</button>
+    {help && <InstallHelp appName={appName} platform={platform} what={what} onClose={() => setHelp(false)} />}
+  </>);
+}
+
+/** Bannière « Ajouter à l'écran d'accueil » (accueil et écran de suivi) : masquée si déjà installée ou refusée. */
 export function InstallBanner({ appName }) {
-  // Évalué une fois au montage : déjà installé ou déjà refusé → rien ; iOS → indication manuelle
-  const initial = () => {
-    if (typeof window === "undefined") return { ios: false, hidden: true };
-    try { if (localStorage.getItem(INSTALL_KEY)) return { ios: false, hidden: true }; } catch {}
-    const standalone = window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
-    if (standalone) return { ios: false, hidden: true };
-    const isIos = /iphone|ipad|ipod/i.test(window.navigator.userAgent) && !window.MSStream;
-    return { ios: isIos, hidden: !isIos };
-  };
-  const [state, setState] = useState(initial);
-  const [prompt, setPrompt] = useState(null);
-  useEffect(() => {
-    const onPrompt = (e) => {
-      e.preventDefault();
-      try { if (localStorage.getItem(INSTALL_KEY)) return; } catch {}
-      setPrompt(e); setState((s) => ({ ...s, hidden: false }));
-    };
-    window.addEventListener("beforeinstallprompt", onPrompt);
-    return () => window.removeEventListener("beforeinstallprompt", onPrompt);
-  }, []);
-  const { ios, hidden } = state;
-  if (hidden) return null;
-  const dismiss = () => { setState((s) => ({ ...s, hidden: true })); try { localStorage.setItem(INSTALL_KEY, "1"); } catch {} };
-  const install = async () => {
-    if (!prompt) return;
-    prompt.prompt();
-    try { await prompt.userChoice; } catch {}
-    dismiss();
-  };
+  const { canPrompt, installed, platform, ready, install } = useInstall();
+  const [dismissed, setDismissed] = useState(true);
+  const [help, setHelp] = useState(false);
+  useEffect(() => { try { setDismissed(!!localStorage.getItem(INSTALL_KEY)); } catch { setDismissed(false); } }, []);
+  if (!ready || installed || dismissed) return null;
+  const dismiss = () => { setDismissed(true); try { localStorage.setItem(INSTALL_KEY, "1"); } catch {} };
+  const onInstall = async () => { if (canPrompt && await install()) dismiss(); else setHelp(true); };
   return (
     <div className="ib-banner" role="note">
       <span className="ib-icon">📲</span>
       <div style={{ flex: 1 }}>
-        <p className="ib-title">Ajouter {appName} à l'écran d'accueil</p>
-        <p className="ib-sub">{ios ? "Touchez Partager puis « Sur l'écran d'accueil » pour retrouver l'application en un geste." : "Retrouvez l'application en un geste et recevez les notifications de commande."}</p>
+        <p className="ib-title">Installer {appName}</p>
+        <p className="ib-sub">Retrouvez l'application en un geste et recevez les notifications de commande.</p>
       </div>
-      {!ios && prompt && <button className="ib-btn" onClick={install}>Installer</button>}
+      <button className="ib-btn" onClick={onInstall}>{canPrompt ? "Installer" : "Comment ?"}</button>
       <button className="ib-close" aria-label="Fermer" onClick={dismiss}>✕</button>
+      {help && <InstallHelp appName={appName} platform={platform} onClose={() => setHelp(false)} />}
     </div>
   );
 }
+
+/** Styles de la fenêtre « comment installer » : partagés avec le tableau de bord. */
+export const INSTALL_CSS = `
+  .ih-overlay{position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:400;display:flex;align-items:flex-end;justify-content:center;padding:0;}
+  .ih-box{background:#fff;color:var(--text);width:100%;max-width:440px;border-radius:22px 22px 0 0;padding:22px 20px calc(20px + env(safe-area-inset-bottom));text-align:left;box-shadow:0 -8px 32px rgba(0,0,0,.2);}
+  .ih-title{font-family:'Sora',sans-serif;font-size:18px;font-weight:800;color:var(--text);margin-bottom:6px;}
+  .ih-sub{font-size:13px;color:var(--text-soft);line-height:1.5;margin-bottom:12px;}
+  .ih-steps{margin:0 0 16px 20px;padding:0;display:flex;flex-direction:column;gap:8px;font-size:14px;line-height:1.5;color:var(--text);}
+  .ih-close{width:100%;min-height:46px;border:none;border-radius:12px;background:var(--primary);color:#fff;font-weight:700;font-size:15px;cursor:pointer;font-family:inherit;}
+  @media(min-width:640px){.ih-overlay{align-items:center;}.ih-box{border-radius:22px;}}
+`;
 
 export const SINGLE_CSS = `
   .sh-hero{position:relative;padding:36px 20px 40px;overflow:hidden;background:linear-gradient(135deg,#0F172A 0%,#1E293B 100%);}
@@ -327,6 +346,8 @@ export const SINGLE_CSS = `
   .sf-links{display:flex;gap:20px;flex-wrap:wrap;}
   .sf-links button{background:none;border:none;color:#CBD5E1;font-size:14px;font-weight:600;cursor:pointer;padding:0;min-height:40px;font-family:inherit;}
   .sf-links button:hover{color:#fff;}
+  .ib-home:not(:empty){padding:12px 16px 0;max-width:860px;margin:0 auto;}
+  ${INSTALL_CSS}
   .sf-bottom{max-width:860px;margin:24px auto 0;padding-top:16px;border-top:1px solid rgba(255,255,255,.1);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px 16px;font-size:12px;color:#64748B;}
   .sf-bottom strong{color:#94A3B8;}
   .lg-h2{font-family:'Sora',sans-serif;font-size:22px;font-weight:800;margin-bottom:18px;}
