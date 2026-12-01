@@ -256,7 +256,7 @@ export function IngredientsPage({ restaurant, ingredients, suppliers, onIngredie
             <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
               {ING_FILTERS.map(([v, l]) => <button key={v} className={`mini-tab ${filter === v ? "active" : ""}`} onClick={() => setFilter(v)}>{l}</button>)}
               <div style={{ display: "flex", alignItems: "center", gap: 8, background: "#fff", border: "1.5px solid var(--border)", borderRadius: 10, padding: "6px 10px" }}>
-                <Ic n="search" s={14} c="#94A3B8" /><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Rechercher…" style={{ border: "none", outline: "none", fontSize: 13, fontFamily: "inherit", width: 110 }} />
+                <Ic n="search" s={14} c="#94A3B8" /><input value={search} onChange={e => setSearch(e.target.value)} className="bare-input" placeholder="Rechercher…" style={{ border: "none", outline: "none", fontSize: 13, fontFamily: "inherit", width: 110 }} />
               </div>
             </div>
           </div>

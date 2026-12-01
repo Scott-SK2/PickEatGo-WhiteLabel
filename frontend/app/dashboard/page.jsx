@@ -95,7 +95,7 @@ function ProfileForm({restaurant,setRestaurant,showToast,email,single=false,plat
       {single ? (
         <div><label className="fl">Cuisine {f.cuisine.length>0&&<span style={{color:"#FF6B2C",fontWeight:700,textTransform:"none",letterSpacing:0}}>({f.cuisine.length} sélectionnée{f.cuisine.length>1?"s":""})</span>}</label>
           <div style={{display:"flex",flexWrap:"wrap",gap:6,padding:10,border:"1.5px solid var(--border)",borderRadius:10,maxHeight:160,overflowY:"auto",background:"#fff"}}>
-            {CUISINES.map(c=><button key={c} type="button" onClick={()=>toggleCuisine(c)} style={{fontSize:12,fontWeight:f.cuisine.includes(c)?700:500,padding:"5px 10px",borderRadius:20,border:"1.5px solid",borderColor:f.cuisine.includes(c)?"#FF6B2C":"var(--border)",background:f.cuisine.includes(c)?"#FF6B2C":"#F8FAFC",color:f.cuisine.includes(c)?"#fff":"#475569",cursor:"pointer",fontFamily:"inherit"}}>{c}</button>)}
+            {CUISINES.map(c=><button key={c} type="button" className="filter-chip-sm" onClick={()=>toggleCuisine(c)} style={{fontSize:12,fontWeight:f.cuisine.includes(c)?700:500,padding:"5px 10px",borderRadius:20,border:"1.5px solid",borderColor:f.cuisine.includes(c)?"#FF6B2C":"var(--border)",background:f.cuisine.includes(c)?"#FF6B2C":"#F8FAFC",color:f.cuisine.includes(c)?"#fff":"#475569",cursor:"pointer",fontFamily:"inherit"}}>{c}</button>)}
           </div></div>
       ) : (
         <div><label className="fl">Cuisine</label><input className="fi" readOnly value={toList(restaurant.cuisine).join(", ")} style={{background:"#F8FAFC",color:"#64748B"}}/></div>
@@ -404,14 +404,16 @@ function MarketingCard({restaurant,setRestaurant,showToast}) {
           {promos.length===0&&<div className="empty-msg" style={{padding:16}}>Aucun code promo. Créez-en un pour vos habitués, un lancement, une heure creuse…</div>}
           <div style={{display:"flex",flexDirection:"column",gap:8}}>
             {promos.map(pc=>(
-              <div key={pc.id} style={{display:"flex",alignItems:"center",gap:10,padding:"8px 12px",border:"1.5px solid var(--border)",borderRadius:10,opacity:pc.is_active?1:.55}}>
-                <div style={{flex:1,minWidth:0}}>
+              <div key={pc.id} className="act-row" style={{display:"flex",alignItems:"center",gap:10,padding:"8px 12px",border:"1.5px solid var(--border)",borderRadius:10,opacity:pc.is_active?1:.55}}>
+                <div className="act-row-main" style={{flex:1,minWidth:0}}>
                   <p style={{fontWeight:800,fontSize:13,letterSpacing:.5}}>{pc.code} <span className="status-badge" style={{background:"#FFF0E8",color:"#FF6B2C",marginLeft:4}}>{pc.label}</span></p>
                   <p style={{fontSize:11,color:"var(--text-soft)"}}>{pc.uses} utilisation(s){pc.max_uses?` / ${pc.max_uses}`:""}{parseFloat(pc.min_order)>0?` · dès ${money(pc.min_order)}`:""}{pc.starts_at||pc.ends_at?` · ${fmt(pc.starts_at)||"…"} → ${fmt(pc.ends_at)||"…"}`:""}{!pc.is_active?" · désactivé":""}</p>
                 </div>
+                <div className="act-row-btns">
                 <button className="icon-btn-sm" onClick={()=>setForm({id:pc.id,code:pc.code,kind:pc.kind,value:String(pc.value),min_order:String(pc.min_order||""),starts_at:pc.starts_at||"",ends_at:pc.ends_at||"",max_uses:pc.max_uses==null?"":String(pc.max_uses)})}><Ic n="edit" s={13} c="#6366F1"/></button>
                 <button className="icon-btn-sm" title={pc.is_active?"Désactiver":"Réactiver"} onClick={()=>toggle(pc)}><Ic n={pc.is_active?"lock":"check"} s={13} c={pc.is_active?"#64748B":"#16A34A"}/></button>
                 <button className="icon-btn-sm red" onClick={()=>remove(pc)}><Ic n="trash" s={13} c="#EF4444"/></button>
+                </div>
               </div>
             ))}
           </div>
@@ -489,15 +491,17 @@ function TeamCard({restaurant,employees,setEmployees,showToast}) {
       {employees.length===0&&<div className="empty-msg" style={{padding:16}}>Aucun membre. Sans équipe, le mode caissier s'ouvre sans code.</div>}
       <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(240px,1fr))",gap:10}}>
         {employees.map(e=>(
-          <div key={e.id} style={{display:"flex",alignItems:"center",gap:10,padding:"10px 12px",border:"1.5px solid var(--border)",borderRadius:12,opacity:e.is_active?1:.55}}>
+          <div key={e.id} className="act-row" style={{display:"flex",alignItems:"center",gap:10,padding:"10px 12px",border:"1.5px solid var(--border)",borderRadius:12,opacity:e.is_active?1:.55}}>
             <div style={{width:36,height:36,borderRadius:10,background:ROLE_COLORS[e.role]+"22",color:ROLE_COLORS[e.role],display:"flex",alignItems:"center",justifyContent:"center",fontWeight:800,flexShrink:0}}>{e.name[0]?.toUpperCase()}</div>
-            <div style={{flex:1,minWidth:0}}>
+            <div className="act-row-main" style={{flex:1,minWidth:0}}>
               <p style={{fontWeight:700,fontSize:13,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{e.name}</p>
               <p style={{fontSize:11,color:"var(--text-soft)"}}><span className="status-badge" style={{background:ROLE_COLORS[e.role]+"18",color:ROLE_COLORS[e.role],padding:"1px 7px"}}>{ROLE_LABELS[e.role]}</span>{!e.is_active&&" · désactivé"}{e.last_login_at&&e.is_active&&` · vu ${new Date(e.last_login_at).toLocaleDateString("fr-BE",{day:"2-digit",month:"2-digit"})}`}</p>
             </div>
+            <div className="act-row-btns">
             <button className="icon-btn-sm" title="Modifier / changer le PIN" onClick={()=>setForm({id:e.id,name:e.name,role:e.role,pin:""})}><Ic n="edit" s={13} c="#6366F1"/></button>
             <button className="icon-btn-sm" title={e.is_active?"Désactiver":"Réactiver"} onClick={()=>toggle(e)}><Ic n={e.is_active?"lock":"check"} s={13} c={e.is_active?"#64748B":"#16A34A"}/></button>
             <button className="icon-btn-sm red" onClick={()=>remove(e)}><Ic n="trash" s={13} c="#EF4444"/></button>
+            </div>
           </div>
         ))}
       </div>
@@ -1463,8 +1467,11 @@ const CSS = `
   body{font-family:'Instrument Sans',sans-serif;background:var(--bg);color:var(--text);}
   img{max-width:100%;}
   .app{display:flex;min-height:100vh;min-height:100dvh;}
-  .fade-in{animation:fadeUp .35s ease both;}
-  @keyframes fadeUp{from{opacity:0;transform:translateY(10px);}to{opacity:1;transform:translateY(0);}}
+  .fade-in{animation:fadeUp .35s ease backwards;}
+  /* « backwards » et non « both » : une animation qui reste appliquée après sa fin garde un transform (même neutre)
+     et fait de chaque bloc animé le repère de ses descendants position:fixed — fenêtres et boutons flottants
+     suivaient alors la page, pas l'écran. */
+  @keyframes fadeUp{from{opacity:0;transform:translateY(10px);}to{opacity:1;transform:none;}}
   @keyframes spin{to{transform:rotate(360deg);}}
 
   .sidebar{width:230px;min-height:100vh;background:var(--dark);display:flex;flex-direction:column;position:sticky;top:0;height:100vh;transition:width .3s cubic-bezier(.34,1.56,.64,1);flex-shrink:0;overflow:hidden;}
@@ -1565,7 +1572,7 @@ const CSS = `
 
   .modal-ov{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:200;display:flex;align-items:center;justify-content:center;overflow-y:auto;animation:fadeIn .2s;}
   @keyframes fadeIn{from{opacity:0;}to{opacity:1;}}
-  .menu-modal{background:#fff;border-radius:20px;padding:28px;width:100%;max-width:440px;margin:16px;animation:popIn .3s cubic-bezier(.34,1.56,.64,1);max-height:90vh;overflow-y:auto;}
+  .menu-modal{background:#fff;border-radius:20px;padding:28px;width:100%;max-width:440px;margin:16px;animation:popIn .3s cubic-bezier(.34,1.56,.64,1);max-height:90vh;max-height:90dvh;overflow-y:auto;}
   @keyframes popIn{from{transform:scale(.9);opacity:0;}to{transform:scale(1);opacity:1;}}
 
   .pin-modal{background:#fff;border-radius:24px;padding:32px;width:100%;max-width:340px;margin:16px;max-height:92vh;max-height:92dvh;overflow-y:auto;animation:popIn .3s cubic-bezier(.34,1.56,.64,1);text-align:center;}
@@ -1578,12 +1585,12 @@ const CSS = `
   .pin-key:active{transform:scale(.94);}
   .pin-hint{font-size:12px;color:var(--text-soft);}
 
-  .staff-wrap{min-height:100vh;background:#0F172A;display:flex;flex-direction:column;}
+  .staff-wrap{min-height:100vh;min-height:100dvh;background:#0F172A;display:flex;flex-direction:column;}
   .staff-topbar{display:flex;justify-content:space-between;align-items:center;padding:16px 24px;background:#1E293B;border-bottom:1px solid rgba(255,255,255,.1);}
   .staff-title{font-family:'Sora',sans-serif;font-size:20px;font-weight:800;color:#fff;}
   .staff-time{font-size:13px;color:#94A3B8;margin-top:2px;}
   .staff-exit-btn{background:rgba(255,255,255,.1);color:#fff;border:1.5px solid rgba(255,255,255,.2);border-radius:10px;padding:9px 16px;font-size:13px;font-weight:700;cursor:pointer;font-family:'Instrument Sans',sans-serif;}
-  .staff-grid{flex:1;display:grid;grid-template-columns:repeat(3,1fr);gap:16px;padding:20px;align-items:start;}
+  .staff-grid{flex:1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;padding:20px;align-items:start;}
   .staff-col{display:flex;flex-direction:column;gap:12px;}
   .staff-col-header{display:flex;justify-content:space-between;align-items:center;padding:10px 14px;border-radius:10px;font-size:14px;font-weight:700;}
   .staff-col-count{font-family:'Sora',sans-serif;font-size:20px;font-weight:800;}
@@ -1652,7 +1659,7 @@ const CSS = `
   .pay-btn.active{border-color:var(--primary);background:var(--primary-l);color:var(--primary);}
   .pay-inline{display:flex;gap:6px;flex-wrap:wrap;align-items:center;}
   .counter-modal{max-width:640px;}
-  .counter-list{max-height:42vh;overflow-y:auto;border:1.5px solid var(--border);border-radius:12px;}
+  .counter-list{max-height:42vh;max-height:max(120px,min(42dvh,calc(100dvh - 500px)));overflow-y:auto;border:1.5px solid var(--border);border-radius:12px;}
   .counter-cat{font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.4px;color:var(--text-soft);padding:8px 12px 4px;background:var(--bg);position:sticky;top:0;z-index:1;}
   .counter-item{display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--border);cursor:pointer;user-select:none;}
   .counter-item:last-child{border-bottom:none;} .counter-item.disabled{opacity:.45;cursor:not-allowed;} .counter-item.in-cart{background:#FFF7ED;}
@@ -1683,7 +1690,21 @@ const CSS = `
 
   /* ═══════════ RESPONSIVE ═══════════ */
   @media(max-width:1200px){
-    .staff-grid{grid-template-columns:repeat(2,1fr);}
+    .staff-grid{grid-template-columns:repeat(2,minmax(0,1fr));}
+  }
+  /* Écran caissier sur téléphone : une colonne (à 430px la 2e colonne sortait de l'écran) */
+  @media(max-width:640px){
+    .staff-grid{grid-template-columns:minmax(0,1fr);padding:12px;gap:12px;}
+    .staff-topbar{flex-wrap:wrap;gap:10px;padding:12px 16px;}
+  }
+  /* Lignes « texte + 3 boutons » (codes promo, équipe) : dès que le texte n'a plus 150px, les boutons passent
+     dessous, alignés à droite — quelle que soit la largeur de la colonne qui les contient. */
+  .act-row{flex-wrap:wrap;row-gap:8px;}
+  .act-row-main{flex:1 1 150px!important;}
+  .act-row-btns{display:flex;align-items:center;gap:8px;margin-left:auto;flex-shrink:0;}
+  @media(pointer:coarse){
+    .photo-remove-btn{min-height:36px;padding:6px 4px;}
+    .filter-chip-sm{min-height:36px;padding-left:12px!important;padding-right:12px!important;}
   }
   /* Tablette & mobile : la sidebar devient une barre de navigation fixée en bas */
   @media(max-width:900px){
@@ -1746,6 +1767,9 @@ const CSS = `
   @media(max-width:480px){
     .sb-label{display:none;}
     .sb-item,.sb-footer .sb-item{padding:11px 2px;}
+  }
+  @media(max-width:360px){
+    .sb-footer .sb-item{flex:0 0 34px;}       /* 9 icônes sur 320px : la déconnexion ne prend pas plus que les autres */
   }
   @media(max-width:340px){
     .kpi-row{grid-template-columns:1fr;}

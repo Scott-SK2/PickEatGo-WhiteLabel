@@ -190,7 +190,7 @@ export function CounterSaleModal({ restaurant, menu, employee = null, onClose, o
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 8, background: "var(--bg)", border: "1.5px solid var(--border)", borderRadius: 10, padding: "8px 12px", marginBottom: 10 }}>
           <Ic n="search" s={15} c="#94A3B8" />
-          <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Chercher un plat…" style={{ border: "none", outline: "none", background: "transparent", flex: 1, fontSize: 14, fontFamily: "inherit" }} />
+          <input value={search} onChange={e => setSearch(e.target.value)} className="bare-input" placeholder="Chercher un plat…" style={{ border: "none", outline: "none", background: "transparent", flex: 1, fontSize: 14, fontFamily: "inherit" }} />
         </div>
         <div className="counter-list">
           {groups.length === 0 && <div className="empty-msg">Aucun plat</div>}
@@ -393,7 +393,7 @@ export function SalesPage({ restaurant, showToast, refreshKey = 0 }) {
                 {[["revenue", "CA"], ["orders", "Ventes"]].map(([m, l]) => <button key={m} className={`mini-tab ${metric === m ? "active" : ""}`} onClick={() => setMetric(m)}>{l}</button>)}
               </div>
             </div>
-            <div className="tbl-wrap"><div style={{ minWidth: Math.max(320, data.periods.length * 34) }}><ActivityChart periods={data.periods} metric={metric} highlightLast={false} /></div></div>
+            <div className="tbl-wrap"><div style={{ minWidth: Math.max(220, data.periods.length * 34) }}><ActivityChart periods={data.periods} metric={metric} highlightLast={false} /></div></div>
           </div>
 
           <div className="grid2" style={{ marginBottom: 16 }}>
@@ -634,7 +634,7 @@ export function StockPage({ restaurant, menu, onMenuItemChange, ingredients = []
         {STOCK_FILTERS.map(([v, l]) => <button key={v} className={`filter-chip ${filter === v ? "active" : ""}`} onClick={() => setFilter(v)}>{l}
           <span className="chip-n">{v === "all" ? menu.length : v === "tracked" ? menu.filter(tracked).length : v === "untracked" ? menu.filter(i => !tracked(i)).length : v === "low" ? low.length : out.length}</span></button>)}
         <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 8, background: "#fff", border: "1.5px solid var(--border)", borderRadius: 10, padding: "7px 12px" }}>
-          <Ic n="search" s={14} c="#94A3B8" /><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Rechercher…" style={{ border: "none", outline: "none", fontSize: 13, fontFamily: "inherit", width: 130 }} />
+          <Ic n="search" s={14} c="#94A3B8" /><input value={search} onChange={e => setSearch(e.target.value)} className="bare-input" placeholder="Rechercher…" style={{ border: "none", outline: "none", fontSize: 13, fontFamily: "inherit", width: 130 }} />
         </div>
       </div>
 
@@ -830,7 +830,7 @@ export function CustomersPage({ restaurant, showToast, refreshKey = 0 }) {
       <ReviewsCard restaurant={restaurant} showToast={showToast} refreshKey={refreshKey} />
       <div className="filter-row" style={{ alignItems: "center" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8, background: "#fff", border: "1.5px solid var(--border)", borderRadius: 10, padding: "7px 12px", flex: "1 1 200px" }}>
-          <Ic n="search" s={14} c="#94A3B8" /><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Nom ou e-mail…" style={{ border: "none", outline: "none", fontSize: 13, fontFamily: "inherit", width: "100%" }} />
+          <Ic n="search" s={14} c="#94A3B8" /><input value={search} onChange={e => setSearch(e.target.value)} className="bare-input" placeholder="Nom ou e-mail…" style={{ border: "none", outline: "none", fontSize: 13, fontFamily: "inherit", width: "100%" }} />
         </div>
         <select className="fi" style={{ width: "auto" }} value={ordering} onChange={e => setOrdering(e.target.value)}>
           {CUSTOMER_SORTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}

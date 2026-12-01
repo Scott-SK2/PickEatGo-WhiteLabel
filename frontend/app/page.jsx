@@ -1729,8 +1729,11 @@ const CSS = `
   body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--text);max-width:480px;margin:0 auto;}
   img{max-width:100%;}
   .app{min-height:100vh;min-height:100dvh;padding-bottom:calc(80px + env(safe-area-inset-bottom));}
-  .fade-in{animation:fadeUp .35s ease both;}
-  @keyframes fadeUp{from{opacity:0;transform:translateY(12px);}to{opacity:1;transform:translateY(0);}}
+  .fade-in{animation:fadeUp .35s ease backwards;}
+  /* « backwards » et non « both » : une animation qui reste appliquée après sa fin garde un transform (même neutre)
+     et fait de chaque bloc animé le repère de ses descendants position:fixed — fenêtres et boutons flottants
+     suivaient alors la page, pas l'écran. */
+  @keyframes fadeUp{from{opacity:0;transform:translateY(12px);}to{opacity:1;transform:none;}}
 
   .navbar{position:sticky;top:0;z-index:100;background:var(--white);border-bottom:1px solid var(--border);padding:12px 16px;padding-top:calc(12px + env(safe-area-inset-top));display:flex;align-items:center;gap:12px;box-shadow:var(--shadow);}
   .nav-logo{display:flex;align-items:center;gap:8px;cursor:pointer;flex-shrink:0;}
@@ -1852,7 +1855,7 @@ const CSS = `
   .pub-review-date{font-size:11px;color:var(--text-soft);margin-left:auto;}
   .pub-review-text{font-size:13px;color:var(--text-soft);line-height:1.5;}
   .reviews-empty{text-align:center;padding:20px 16px;background:var(--bg);border-radius:12px;font-size:14px;color:#64748B;}
-  .pub-cta{position:sticky;bottom:calc(20px + env(safe-area-inset-bottom));padding:16px 0;}
+  .pub-cta{padding:16px 0;}   /* en bas du contenu, pas collé à l'écran : il recouvrirait le haut de la page d'accueil */
   .flash-msg{position:fixed;left:50%;transform:translateX(-50%);top:calc(14px + env(safe-area-inset-top));z-index:900;background:#0F172A;color:#fff;padding:12px 18px;border-radius:14px;font-size:14px;font-weight:700;box-shadow:0 10px 30px rgba(0,0,0,.25);max-width:calc(100vw - 32px);text-align:center;animation:fadeIn .2s;}
   .pub-cta-btn{width:100%;padding:16px;border-radius:14px;border:none;background:var(--primary);color:#fff;font-size:16px;font-weight:700;cursor:pointer;font-family:'DM Sans',sans-serif;box-shadow:0 4px 16px rgba(255,107,44,.4);}
 
@@ -1947,6 +1950,9 @@ const CSS = `
   .ci-info{flex:1;min-width:0;}
   .ci-name{overflow-wrap:anywhere;}
   @media(max-width:360px){.cart-item{gap:8px;padding:12px 10px;}.ci-qty-ctrl{gap:6px;padding:6px 6px;}.ci-price{font-size:14px;}}
+  /* Petits téléphones : le nom du plat prend toute la première ligne (il se retrouvait coupé syllabe par syllabe
+     entre le compteur et le prix) ; compteur, prix et suppression passent dessous. */
+  @media(max-width:400px){.cart-item{flex-wrap:wrap;}.ci-info{order:-1;flex:1 1 100%;}.ci-price{margin-left:auto;}}
   .ci-name{font-size:14px;font-weight:700;color:var(--text);}
   .ci-opts{font-size:12px;color:var(--text-soft);margin-top:2px;}
   .ci-price{font-size:15px;font-weight:800;color:var(--primary);}
@@ -2051,8 +2057,9 @@ const CSS = `
   @media(max-width:768px){
     .note-input,.rating-comment,.search-input-wrap input,.fi,select,textarea{font-size:16px;}
   }
-  /* Petits téléphones : header compact (le logo fait office de bouton Accueil) */
-  @media(max-width:520px){
+  /* Sous 700px la page reste une colonne de 480px (téléphone, petite tablette) : le header compact suit la largeur
+     de cette colonne, pas celle de l'écran, sinon ses liens se chevauchent entre 521 et 1023px. */
+  @media(max-width:699px){
     .nav-icon-btn{display:none;}
     .nav-logo-text{font-size:15px;}
     .nav-search-long{display:none;}
@@ -2080,8 +2087,9 @@ const CSS = `
     .nav-logo-text{display:none;}
     .navbar{gap:10px;padding-left:14px;padding-right:14px;}
   }
-  /* Desktop : conteneur large, grilles, flux étroits centrés */
-  @media(min-width:1024px){
+  /* Tablette (portrait et paysage) et ordinateur : conteneur large, grilles, flux étroits centrés.
+     En dessous de 700px, la page reste la colonne « téléphone » de 480px. */
+  @media(min-width:700px){
     body{max-width:1120px;}
     .app{padding-bottom:48px;}
     .navbar{padding:14px 32px;gap:16px;}
@@ -2108,9 +2116,26 @@ const CSS = `
     .menu-item{align-self:start;}
     .search-page,.page-header-bar,.cart-body,.confirm-page,.pub-body,.pub-hero-content,.narrow-page{max-width:720px;margin-left:auto;margin-right:auto;width:100%;}
     .search-page .cuisine-chips{flex-wrap:nowrap;overflow-x:auto;}
-    .modal-overlay{align-items:center;}
+    .modal-overlay{align-items:center;justify-content:center;}
     .item-modal{max-width:560px;border-radius:24px;}
     .fab-cart{bottom:32px;}
+  }
+  /* Tablette : même mise en page que l'ordinateur, avec des marges et des titres à sa mesure */
+  @media(min-width:700px) and (max-width:1023px){
+    .navbar{padding:12px 24px;padding-top:calc(12px + env(safe-area-inset-top));}
+    .nav-logo-text{font-size:17px;}
+    .hero{padding:48px 32px 56px;border-radius:0 0 24px 24px;}
+    .hero-title{font-size:44px;}
+    .hero-sub{font-size:16px;}
+    .hero-float{font-size:48px;}
+    .section{padding:28px 24px 0;}
+    .cuisine-chips{padding:24px 24px 0;}
+    .rest-card-h{width:calc(33.333% - 14px);}
+    .rest-banner{padding:48px 24px 24px;}
+    .rest-banner-name{font-size:26px;}
+    .cat-tabs{padding:14px 24px;}
+    .menu-section{padding:20px 24px;gap:14px;}
+    .search-page,.page-header-bar,.cart-body,.confirm-page,.pub-body,.pub-hero-content,.narrow-page{max-width:640px;}
   }
   ${SINGLE_CSS}
   ${TOUCH_CSS}

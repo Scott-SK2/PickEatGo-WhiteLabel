@@ -91,11 +91,11 @@ export default function InstanceCard({ info, error, compact = false }) {
           {(!log || log.length === 0) ? <div className="empty-sm">Aucun avertissement depuis le dernier démarrage.</div> : (
             <div style={{ maxHeight: 260, overflowY: "auto", border: "1px solid #E2E8F0", borderRadius: 10, fontFamily: "ui-monospace, Menlo, monospace", fontSize: 11 }}>
               {log.map((l, i) => (
-                <div key={i} style={{ display: "flex", gap: 10, padding: "6px 10px", borderBottom: "1px solid #F1F5F9", color: l.level === "ERROR" || l.level === "CRITICAL" ? "#B91C1C" : "#92400E" }}>
+                <div key={i} style={{ display: "flex", flexWrap: "wrap", gap: "2px 10px", padding: "6px 10px", borderBottom: "1px solid #F1F5F9", color: l.level === "ERROR" || l.level === "CRITICAL" ? "#B91C1C" : "#92400E" }}>
                   <span style={{ color: "#94A3B8", flexShrink: 0 }}>{fmtDate(l.time)}</span>
                   <span style={{ fontWeight: 700, flexShrink: 0 }}>{l.level}</span>
                   <span style={{ color: "#64748B", flexShrink: 0 }}>{l.logger}</span>
-                  <span style={{ overflowWrap: "anywhere" }}>{l.message}</span>
+                  <span style={{ overflowWrap: "anywhere", flex: "1 1 220px", minWidth: 0 }}>{l.message}</span>
                 </div>
               ))}
             </div>
