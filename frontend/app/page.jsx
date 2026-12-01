@@ -2,7 +2,7 @@
 import { TOUCH_CSS } from "../lib/touch.css";
 import { useHistoryPage, pageFromUrl } from "../lib/useHistoryPage";
 import { openState, localNow, todayLocalISO } from "../lib/hours";
-import { useState, useEffect, useRef, useMemo } from "react";
+import { useState, useEffect, useRef, useMemo, useCallback } from "react";
 
 /** Écrans de l'application client, restaurables depuis l'URL (#écran) au rechargement. */
 const PAGES = ["home", "search", "restaurant", "publicPage", "cart", "confirm", "profile", "history",
@@ -20,6 +20,19 @@ import { orderApi, apiFetch as coreFetch, apiFetchRaw } from "../lib/api";
 import { useBrand } from "../lib/BrandContext";
 import { SingleHome, SiteFooter, LegalPage, InstallBanner, SINGLE_CSS } from "./single";
 import { registerServiceWorker } from "../lib/push";
+
+/**
+ * Pourquoi aucun horaire n'est proposé aujourd'hui : fermé ce jour-là, ou trop tard (préparation + fermeture).
+ * Sert à dire la vraie raison au client plutôt qu'un message générique.
+ */
+function noSlotReason(restaurant) {
+  if (!restaurant) return "";
+  const day = (localNow().getDay() + 6) % 7;
+  const today = (restaurant.hours || []).find(h => h.day_of_week === day);
+  if (today?.is_open === false) return "Le restaurant est fermé aujourd'hui.";
+  const close = String(today?.close_time || "23:00").slice(0, 5), prep = restaurant.prep_time_avg || 15;
+  return `Il est trop tard pour commander aujourd'hui : la préparation demande ${prep} min et le restaurant ferme à ${close}.`;
+}
 
 /**
  * Génère les horaires de retrait disponibles pour un restaurant donné.
@@ -262,7 +275,7 @@ export default function PickEatGoClient() {
     try { const r = await authFetch(`/restaurants/${restId}/favorite/`, { method: "POST" }); const d = await r.json(); if (r.ok) setLiked(p => d.is_favorite ? [...new Set([...p, restId])] : p.filter(i => i !== restId)); }
     catch {}
   };
-  const { data: apiData, loading: restoLoading, error: restoError, refetch: refetchRestos } = useRestaurants(single ? {} : { status: "active" });   // mode single : l'API ne renvoie que le restaurant lié
+  const { data: apiData, loading: restoLoading, error: restoError, refetch: refetchRestos, refresh: refreshRestos } = useRestaurants(single ? {} : { status: "active" });   // mode single : l'API ne renvoie que le restaurant lié
   const { createOrder } = useCreateOrder();
 
   // WebSocket — suivi temps réel du statut de la commande
@@ -380,9 +393,43 @@ export default function PickEatGoClient() {
     const r = ALL_RESTAURANTS[0];
     if (!r) return;
     setActiveRest(prev => prev && prev._apiId === r._apiId ? { ...prev, ...r, categories: prev.categories, menu: prev.menu } : r);
-    setPublicRest(prev => prev && prev._apiId === r._apiId ? prev : r);
+    setPublicRest(prev => prev && prev._apiId === r._apiId ? { ...prev, ...r, categories: prev.categories, menu: prev.menu } : r);
     if (cartRestId && cartRestId !== r._apiId) { setCart([]); setCartRestId(null); }
   }, [single, restoLoading, apiData]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Mode plateforme : le restaurant ouvert suit lui aussi les données rafraîchies (horaires, ouvert / fermé)
+  useEffect(() => {
+    if (single || restoLoading || !apiData) return;
+    const fresh = (id) => ALL_RESTAURANTS.find(r => r._apiId === id);
+    const merge = (prev) => { const r = prev && fresh(prev._apiId); return r ? { ...prev, ...r, categories: prev.categories, menu: prev.menu } : prev; };
+    setActiveRest(merge); setPublicRest(merge);
+  }, [single, restoLoading, apiData]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Les horaires, l'interrupteur ouvert / fermé et le temps de préparation changent côté restaurant pendant que
+  // l'application reste ouverte (ou installée, en arrière-plan) : on les recharge discrètement au retour dans
+  // l'application, à l'ouverture du panier, puis toutes les 5 minutes. Espacé d'au moins 30 s (limite de l'API).
+  const lastRestoRefresh = useRef(Date.now());
+  const refreshRestosSoon = useCallback(() => {
+    if (document.visibilityState !== "visible" || Date.now() - lastRestoRefresh.current < 30000) return;
+    lastRestoRefresh.current = Date.now();
+    refreshRestos();
+  }, [refreshRestos]);
+  useEffect(() => {
+    const onVisible = () => { if (document.visibilityState === "visible") refreshRestosSoon(); };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", refreshRestosSoon);
+    window.addEventListener("pageshow", refreshRestosSoon);
+    const timer = setInterval(refreshRestosSoon, 5 * 60 * 1000);
+    return () => { document.removeEventListener("visibilitychange", onVisible); window.removeEventListener("focus", refreshRestosSoon); window.removeEventListener("pageshow", refreshRestosSoon); clearInterval(timer); };
+  }, [refreshRestosSoon]);
+  useEffect(() => { if (page === "cart") refreshRestosSoon(); }, [page, refreshRestosSoon]);
+  // L'heure avance même sans changement côté restaurant : les horaires proposés au panier sont recalculés chaque minute.
+  const [minuteTick, setMinuteTick] = useState(0);
+  useEffect(() => {
+    if (page !== "cart") return;
+    const timer = setInterval(() => setMinuteTick(t => t + 1), 60000);
+    return () => clearInterval(timer);
+  }, [page]);
 
   // Charge le menu API quand on ouvre un restaurant
   // On utilise restaurantApi.get() qui retourne les catégories imbriquées avec leurs plats,
@@ -602,9 +649,8 @@ export default function PickEatGoClient() {
   useEffect(() => {
     if (page !== "cart") return;
     const slots = availableSlots(activeRest, orderType);
-    if (slots.length > 0) setSelectedSlot(slots[0]);
-    else setSelectedSlot("");
-  }, [page, activeRest, orderType]); // eslint-disable-line react-hooks/exhaustive-deps
+    setSelectedSlot(prev => (slots.includes(prev) ? prev : (slots[0] || "")));      // le choix du client survit à un rafraîchissement
+  }, [page, activeRest, orderType, minuteTick]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const STEPS = trackedType === "livraison"
     ? ["Commande reçue","Confirmée","En cuisine","Prête","En livraison 🛵"]
@@ -1200,7 +1246,7 @@ export default function PickEatGoClient() {
                   <div className="slots-empty">
                     <span>⏰</span>
                     <p>{orderType === "livraison" ? "Pas de livraison possible aujourd'hui" : "Aucun horaire disponible aujourd'hui"}</p>
-                    <p className="slots-empty-sub">{orderType === "livraison" ? `Livraison : ${activeRest?.delivery_schedule_label || "aux heures d'ouverture"}. Choisissez un autre mode ou revenez plus tard.` : "Le restaurant est fermé ou les horaires sont dépassés."}</p>
+                    <p className="slots-empty-sub">{orderType === "livraison" ? `Livraison : ${activeRest?.delivery_schedule_label || "aux heures d'ouverture"}. Choisissez un autre mode ou revenez plus tard.` : noSlotReason(activeRest)}</p>
                   </div>
                 );
                 return (
