@@ -2,7 +2,7 @@
 import { TOUCH_CSS } from "../lib/touch.css";
 import { useHistoryPage, pageFromUrl } from "../lib/useHistoryPage";
 import { openState, localNow, todayLocalISO } from "../lib/hours";
-import { useState, useEffect, useRef, useMemo } from "react";
+import { useState, useEffect, useRef, useMemo, useCallback } from "react";
 
 /** Écrans de l'application client, restaurables depuis l'URL (#écran) au rechargement. */
 const PAGES = ["home", "search", "restaurant", "publicPage", "cart", "confirm", "profile", "history",
@@ -20,6 +20,19 @@ import { orderApi, apiFetch as coreFetch, apiFetchRaw } from "../lib/api";
 import { useBrand } from "../lib/BrandContext";
 import { SingleHome, SiteFooter, LegalPage, InstallBanner, SINGLE_CSS } from "./single";
 import { registerServiceWorker } from "../lib/push";
+
+/**
+ * Pourquoi aucun horaire n'est proposé aujourd'hui : fermé ce jour-là, ou trop tard (préparation + fermeture).
+ * Sert à dire la vraie raison au client plutôt qu'un message générique.
+ */
+function noSlotReason(restaurant) {
+  if (!restaurant) return "";
+  const day = (localNow().getDay() + 6) % 7;
+  const today = (restaurant.hours || []).find(h => h.day_of_week === day);
+  if (today?.is_open === false) return "Le restaurant est fermé aujourd'hui.";
+  const close = String(today?.close_time || "23:00").slice(0, 5), prep = restaurant.prep_time_avg || 15;
+  return `Il est trop tard pour commander aujourd'hui : la préparation demande ${prep} min et le restaurant ferme à ${close}.`;
+}
 
 /**
  * Génère les horaires de retrait disponibles pour un restaurant donné.
@@ -262,7 +275,7 @@ export default function PickEatGoClient() {
     try { const r = await authFetch(`/restaurants/${restId}/favorite/`, { method: "POST" }); const d = await r.json(); if (r.ok) setLiked(p => d.is_favorite ? [...new Set([...p, restId])] : p.filter(i => i !== restId)); }
     catch {}
   };
-  const { data: apiData, loading: restoLoading, error: restoError, refetch: refetchRestos } = useRestaurants(single ? {} : { status: "active" });   // mode single : l'API ne renvoie que le restaurant lié
+  const { data: apiData, loading: restoLoading, error: restoError, refetch: refetchRestos, refresh: refreshRestos } = useRestaurants(single ? {} : { status: "active" });   // mode single : l'API ne renvoie que le restaurant lié
   const { createOrder } = useCreateOrder();
 
   // WebSocket — suivi temps réel du statut de la commande
@@ -380,9 +393,43 @@ export default function PickEatGoClient() {
     const r = ALL_RESTAURANTS[0];
     if (!r) return;
     setActiveRest(prev => prev && prev._apiId === r._apiId ? { ...prev, ...r, categories: prev.categories, menu: prev.menu } : r);
-    setPublicRest(prev => prev && prev._apiId === r._apiId ? prev : r);
+    setPublicRest(prev => prev && prev._apiId === r._apiId ? { ...prev, ...r, categories: prev.categories, menu: prev.menu } : r);
     if (cartRestId && cartRestId !== r._apiId) { setCart([]); setCartRestId(null); }
   }, [single, restoLoading, apiData]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Mode plateforme : le restaurant ouvert suit lui aussi les données rafraîchies (horaires, ouvert / fermé)
+  useEffect(() => {
+    if (single || restoLoading || !apiData) return;
+    const fresh = (id) => ALL_RESTAURANTS.find(r => r._apiId === id);
+    const merge = (prev) => { const r = prev && fresh(prev._apiId); return r ? { ...prev, ...r, categories: prev.categories, menu: prev.menu } : prev; };
+    setActiveRest(merge); setPublicRest(merge);
+  }, [single, restoLoading, apiData]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Les horaires, l'interrupteur ouvert / fermé et le temps de préparation changent côté restaurant pendant que
+  // l'application reste ouverte (ou installée, en arrière-plan) : on les recharge discrètement au retour dans
+  // l'application, à l'ouverture du panier, puis toutes les 5 minutes. Espacé d'au moins 30 s (limite de l'API).
+  const lastRestoRefresh = useRef(Date.now());
+  const refreshRestosSoon = useCallback(() => {
+    if (document.visibilityState !== "visible" || Date.now() - lastRestoRefresh.current < 30000) return;
+    lastRestoRefresh.current = Date.now();
+    refreshRestos();
+  }, [refreshRestos]);
+  useEffect(() => {
+    const onVisible = () => { if (document.visibilityState === "visible") refreshRestosSoon(); };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", refreshRestosSoon);
+    window.addEventListener("pageshow", refreshRestosSoon);
+    const timer = setInterval(refreshRestosSoon, 5 * 60 * 1000);
+    return () => { document.removeEventListener("visibilitychange", onVisible); window.removeEventListener("focus", refreshRestosSoon); window.removeEventListener("pageshow", refreshRestosSoon); clearInterval(timer); };
+  }, [refreshRestosSoon]);
+  useEffect(() => { if (page === "cart") refreshRestosSoon(); }, [page, refreshRestosSoon]);
+  // L'heure avance même sans changement côté restaurant : les horaires proposés au panier sont recalculés chaque minute.
+  const [minuteTick, setMinuteTick] = useState(0);
+  useEffect(() => {
+    if (page !== "cart") return;
+    const timer = setInterval(() => setMinuteTick(t => t + 1), 60000);
+    return () => clearInterval(timer);
+  }, [page]);
 
   // Charge le menu API quand on ouvre un restaurant
   // On utilise restaurantApi.get() qui retourne les catégories imbriquées avec leurs plats,
@@ -602,9 +649,8 @@ export default function PickEatGoClient() {
   useEffect(() => {
     if (page !== "cart") return;
     const slots = availableSlots(activeRest, orderType);
-    if (slots.length > 0) setSelectedSlot(slots[0]);
-    else setSelectedSlot("");
-  }, [page, activeRest, orderType]); // eslint-disable-line react-hooks/exhaustive-deps
+    setSelectedSlot(prev => (slots.includes(prev) ? prev : (slots[0] || "")));      // le choix du client survit à un rafraîchissement
+  }, [page, activeRest, orderType, minuteTick]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const STEPS = trackedType === "livraison"
     ? ["Commande reçue","Confirmée","En cuisine","Prête","En livraison 🛵"]
@@ -1200,7 +1246,7 @@ export default function PickEatGoClient() {
                   <div className="slots-empty">
                     <span>⏰</span>
                     <p>{orderType === "livraison" ? "Pas de livraison possible aujourd'hui" : "Aucun horaire disponible aujourd'hui"}</p>
-                    <p className="slots-empty-sub">{orderType === "livraison" ? `Livraison : ${activeRest?.delivery_schedule_label || "aux heures d'ouverture"}. Choisissez un autre mode ou revenez plus tard.` : "Le restaurant est fermé ou les horaires sont dépassés."}</p>
+                    <p className="slots-empty-sub">{orderType === "livraison" ? `Livraison : ${activeRest?.delivery_schedule_label || "aux heures d'ouverture"}. Choisissez un autre mode ou revenez plus tard.` : noSlotReason(activeRest)}</p>
                   </div>
                 );
                 return (
@@ -1683,8 +1729,11 @@ const CSS = `
   body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--text);max-width:480px;margin:0 auto;}
   img{max-width:100%;}
   .app{min-height:100vh;min-height:100dvh;padding-bottom:calc(80px + env(safe-area-inset-bottom));}
-  .fade-in{animation:fadeUp .35s ease both;}
-  @keyframes fadeUp{from{opacity:0;transform:translateY(12px);}to{opacity:1;transform:translateY(0);}}
+  .fade-in{animation:fadeUp .35s ease backwards;}
+  /* « backwards » et non « both » : une animation qui reste appliquée après sa fin garde un transform (même neutre)
+     et fait de chaque bloc animé le repère de ses descendants position:fixed — fenêtres et boutons flottants
+     suivaient alors la page, pas l'écran. */
+  @keyframes fadeUp{from{opacity:0;transform:translateY(12px);}to{opacity:1;transform:none;}}
 
   .navbar{position:sticky;top:0;z-index:100;background:var(--white);border-bottom:1px solid var(--border);padding:12px 16px;padding-top:calc(12px + env(safe-area-inset-top));display:flex;align-items:center;gap:12px;box-shadow:var(--shadow);}
   .nav-logo{display:flex;align-items:center;gap:8px;cursor:pointer;flex-shrink:0;}
@@ -1806,7 +1855,7 @@ const CSS = `
   .pub-review-date{font-size:11px;color:var(--text-soft);margin-left:auto;}
   .pub-review-text{font-size:13px;color:var(--text-soft);line-height:1.5;}
   .reviews-empty{text-align:center;padding:20px 16px;background:var(--bg);border-radius:12px;font-size:14px;color:#64748B;}
-  .pub-cta{position:sticky;bottom:calc(20px + env(safe-area-inset-bottom));padding:16px 0;}
+  .pub-cta{padding:16px 0;}   /* en bas du contenu, pas collé à l'écran : il recouvrirait le haut de la page d'accueil */
   .flash-msg{position:fixed;left:50%;transform:translateX(-50%);top:calc(14px + env(safe-area-inset-top));z-index:900;background:#0F172A;color:#fff;padding:12px 18px;border-radius:14px;font-size:14px;font-weight:700;box-shadow:0 10px 30px rgba(0,0,0,.25);max-width:calc(100vw - 32px);text-align:center;animation:fadeIn .2s;}
   .pub-cta-btn{width:100%;padding:16px;border-radius:14px;border:none;background:var(--primary);color:#fff;font-size:16px;font-weight:700;cursor:pointer;font-family:'DM Sans',sans-serif;box-shadow:0 4px 16px rgba(255,107,44,.4);}
 
@@ -1901,6 +1950,9 @@ const CSS = `
   .ci-info{flex:1;min-width:0;}
   .ci-name{overflow-wrap:anywhere;}
   @media(max-width:360px){.cart-item{gap:8px;padding:12px 10px;}.ci-qty-ctrl{gap:6px;padding:6px 6px;}.ci-price{font-size:14px;}}
+  /* Petits téléphones : le nom du plat prend toute la première ligne (il se retrouvait coupé syllabe par syllabe
+     entre le compteur et le prix) ; compteur, prix et suppression passent dessous. */
+  @media(max-width:400px){.cart-item{flex-wrap:wrap;}.ci-info{order:-1;flex:1 1 100%;}.ci-price{margin-left:auto;}}
   .ci-name{font-size:14px;font-weight:700;color:var(--text);}
   .ci-opts{font-size:12px;color:var(--text-soft);margin-top:2px;}
   .ci-price{font-size:15px;font-weight:800;color:var(--primary);}
@@ -2005,8 +2057,9 @@ const CSS = `
   @media(max-width:768px){
     .note-input,.rating-comment,.search-input-wrap input,.fi,select,textarea{font-size:16px;}
   }
-  /* Petits téléphones : header compact (le logo fait office de bouton Accueil) */
-  @media(max-width:520px){
+  /* Sous 700px la page reste une colonne de 480px (téléphone, petite tablette) : le header compact suit la largeur
+     de cette colonne, pas celle de l'écran, sinon ses liens se chevauchent entre 521 et 1023px. */
+  @media(max-width:699px){
     .nav-icon-btn{display:none;}
     .nav-logo-text{font-size:15px;}
     .nav-search-long{display:none;}
@@ -2034,8 +2087,9 @@ const CSS = `
     .nav-logo-text{display:none;}
     .navbar{gap:10px;padding-left:14px;padding-right:14px;}
   }
-  /* Desktop : conteneur large, grilles, flux étroits centrés */
-  @media(min-width:1024px){
+  /* Tablette (portrait et paysage) et ordinateur : conteneur large, grilles, flux étroits centrés.
+     En dessous de 700px, la page reste la colonne « téléphone » de 480px. */
+  @media(min-width:700px){
     body{max-width:1120px;}
     .app{padding-bottom:48px;}
     .navbar{padding:14px 32px;gap:16px;}
@@ -2062,9 +2116,26 @@ const CSS = `
     .menu-item{align-self:start;}
     .search-page,.page-header-bar,.cart-body,.confirm-page,.pub-body,.pub-hero-content,.narrow-page{max-width:720px;margin-left:auto;margin-right:auto;width:100%;}
     .search-page .cuisine-chips{flex-wrap:nowrap;overflow-x:auto;}
-    .modal-overlay{align-items:center;}
+    .modal-overlay{align-items:center;justify-content:center;}
     .item-modal{max-width:560px;border-radius:24px;}
     .fab-cart{bottom:32px;}
+  }
+  /* Tablette : même mise en page que l'ordinateur, avec des marges et des titres à sa mesure */
+  @media(min-width:700px) and (max-width:1023px){
+    .navbar{padding:12px 24px;padding-top:calc(12px + env(safe-area-inset-top));}
+    .nav-logo-text{font-size:17px;}
+    .hero{padding:48px 32px 56px;border-radius:0 0 24px 24px;}
+    .hero-title{font-size:44px;}
+    .hero-sub{font-size:16px;}
+    .hero-float{font-size:48px;}
+    .section{padding:28px 24px 0;}
+    .cuisine-chips{padding:24px 24px 0;}
+    .rest-card-h{width:calc(33.333% - 14px);}
+    .rest-banner{padding:48px 24px 24px;}
+    .rest-banner-name{font-size:26px;}
+    .cat-tabs{padding:14px 24px;}
+    .menu-section{padding:20px 24px;gap:14px;}
+    .search-page,.page-header-bar,.cart-body,.confirm-page,.pub-body,.pub-hero-content,.narrow-page{max-width:640px;}
   }
   ${SINGLE_CSS}
   ${TOUCH_CSS}

@@ -35,12 +35,22 @@ function useAsync(asyncFn, deps = [], opts = {}) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, deps);
 
+  // Rafraîchissement discret : pas d'état « chargement » (l'écran ne clignote pas), un échec garde les données en place.
+  const refresh = useCallback(async () => {
+    try {
+      const result = await asyncFn();
+      if (mountedRef.current) { setData(result); setError(null); }
+      return result;
+    } catch { return null; }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, deps);
+
   useEffect(() => {
     if (immediate) execute();
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [immediate, ...deps]);
 
-  return { data, loading, error, refetch: execute, setData };
+  return { data, loading, error, refetch: execute, refresh, setData };
 }
 
 // ─── Liste des restaurants (page d'accueil, recherche) ────────────────────────

@@ -90,6 +90,44 @@ Le dossier de sortie contient une capture par écran et par appareil et `report.
 le détail des éléments signalés. Le harnais requiert Playwright et Chromium. Les cases à
 cocher de 22 px sont signalées mais acceptées (libellé cliquable).
 
+## Audit d'adaptation aux écrans (édition Marque Blanche)
+
+`tools/audit-ecrans.js` complète le harnais ci-dessus pour une instance mono-restaurant. Il
+parcourt 47 écrans (site client, tableau de bord et ses fenêtres, écran caissier, console
+éditeur, connexion) sur 17 tailles : téléphones de 320 à 430 px, téléphone en paysage,
+tablette 600 px, iPad mini / iPad / iPad Air / iPad Pro en portrait et en paysage,
+ordinateurs de 1280 à 1920 px. Chaque écran est contrôlé en haut de page, puis une fois
+défilé jusqu'en bas — c'est ce second passage qui révèle un menu fixe qui part avec la page
+ou une fenêtre ancrée au mauvais endroit.
+
+| Signalement | Ce que cela veut dire |
+|---|---|
+| `hors-ecran`, `page-defile-horizontalement` | un bloc sort de l'écran à gauche ou à droite |
+| `rogne` | un bouton ou un champ est coupé par son parent |
+| `inaccessible`, `fenetre-coupee` | un bouton d'un menu fixe ou d'une fenêtre est hors de l'écran, sans défilement pour l'atteindre |
+| `recouvert`, `texte-recouvert`, `chevauchement` | deux éléments se superposent |
+| `texte-deborde`, `texte-coupe`, `texte-ecrase` | un libellé sort de sa boîte, ou s'écrase sur quatre lignes et plus |
+| `cible-petite` | une cible tactile fait moins de 28 px |
+
+```
+# backend en DEBUG avec `python manage.py seed_demo`, frontend `next start`
+cd backend && AUDIT_DIR=/tmp/audit python manage.py shell < ../tools/audit_ecrans_prepare.py
+AUDIT_BASE=http://localhost:3000 node tools/audit-ecrans.js /tmp/audit
+TAILLES=tel-320,ipad-p,ipad-l SCENES=client,tableau node tools/audit-ecrans.js /tmp/audit
+SELFTEST=1 node tools/audit-ecrans.js      # les 10 détecteurs sur une page volontairement défectueuse
+```
+
+La préparation crée quatre commandes en cours, un compte éditeur local et une session
+longue par rôle ; elle refuse de tourner hors `DEBUG`. Le débit de l'API (100 requêtes par
+heure pour un visiteur) doit être relevé le temps de l'audit, qui charge des centaines de
+pages depuis la même adresse. Le code de sortie est non nul dès qu'une anomalie, une étape
+non atteinte ou une erreur JavaScript est relevée. Compte rendu du dernier audit :
+[recette/2026-12-01-audit-ecrans.md](recette/2026-12-01-audit-ecrans.md).
+
+Ce que l'émulation ne montre pas, et qui se vérifie sur un vrai appareil : les marges de
+sécurité d'iOS (encoche, barre d'accueil), la hauteur réelle en application installée et le
+comportement du clavier virtuel.
+
 ## Règles de qualité appliquées
 
 - Tout montant est un `Decimal` côté serveur ; le frontend n'additionne jamais des chaînes.

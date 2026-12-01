@@ -804,8 +804,11 @@ const CSS = `
   body{font-family:'Instrument Sans',sans-serif;background:var(--bg);color:var(--text);}
   img{max-width:100%;}
   .app{display:flex;min-height:100vh;min-height:100dvh;}
-  .fade-in{animation:fadeUp .4s ease both;}
-  @keyframes fadeUp{from{opacity:0;transform:translateY(10px);}to{opacity:1;transform:translateY(0);}}
+  .fade-in{animation:fadeUp .4s ease backwards;}
+  /* « backwards » et non « both » : une animation qui reste appliquée après sa fin garde un transform (même neutre)
+     et fait de chaque bloc animé le repère de ses descendants position:fixed — fenêtres et boutons flottants
+     suivaient alors la page, pas l'écran. */
+  @keyframes fadeUp{from{opacity:0;transform:translateY(10px);}to{opacity:1;transform:none;}}
   @keyframes spin{to{transform:rotate(360deg);}}
   @keyframes blink{0%,100%{opacity:1;}50%{opacity:.4;}}
   .sidebar{width:240px;min-height:100vh;background:var(--dark);display:flex;flex-direction:column;position:sticky;top:0;height:100vh;transition:width .3s cubic-bezier(.34,1.56,.64,1);flex-shrink:0;overflow:hidden;}
@@ -1020,8 +1023,8 @@ const CSS = `
     .kpi-row{grid-template-columns:repeat(2,1fr);gap:10px;}
     .kpi-card{padding:14px;}
     .kpi-val{font-size:22px;}
-    .detail-box{max-width:none;}
-    .detail-grid{grid-template-columns:1fr;}
+    .detail-box{max-width:min(440px,100%);}       /* tablette : volet latéral ; téléphone : plein écran */
+    .detail-grid{grid-template-columns:1fr;align-content:start;}
     .detail-header,.detail-footer{padding:18px 16px;}
     .detail-grid{padding:0 16px;}
     .kpi-stripe{flex-wrap:wrap;gap:12px;padding:16px;}
