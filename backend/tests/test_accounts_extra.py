@@ -108,3 +108,28 @@ class TestAdminResetPassword:
         client_user.refresh_from_db()
         assert client_user.check_password("pass1234")
 
+
+@pytest.mark.django_db
+class TestRegisterMessages:
+    """Inscription : les refus sont formulés pour un client, sans vocabulaire technique."""
+    PAYLOAD = {"email": "nouveau@test.com", "first_name": "Léa", "last_name": "Martin", "phone": "+32470000000",
+               "password": "motdepasse1", "password2": "motdepasse1", "role": "client"}
+
+    def test_existing_email(self, api_client, client_user):
+        r = api_client.post("/api/v1/auth/register/", {**self.PAYLOAD, "email": "CLIENT@test.com"}, format="json")   # déjà pris, casse différente
+        assert r.status_code == 400
+        message = " ".join(r.data["email"])
+        assert "Un compte existe déjà avec cette adresse e-mail" in message and "Mot de passe oublié" in message
+        assert "objet" not in message and "champ" not in message
+
+    def test_short_password_invalid_email_and_missing_phone(self, api_client):
+        r = api_client.post("/api/v1/auth/register/", {**self.PAYLOAD, "email": "pas-une-adresse", "password": "court", "password2": "court", "phone": ""}, format="json")
+        assert r.status_code == 400
+        assert r.data["password"] == ["Le mot de passe doit contenir au moins 8 caractères."]
+        assert r.data["email"] == ["Cette adresse e-mail n'est pas valide."]
+        assert r.data["phone"] == ["Indiquez votre numéro de téléphone."]
+
+    def test_registration_still_works(self, api_client):
+        r = api_client.post("/api/v1/auth/register/", self.PAYLOAD, format="json")
+        assert r.status_code == 201 and r.data["user"]["email"] == "nouveau@test.com"
+

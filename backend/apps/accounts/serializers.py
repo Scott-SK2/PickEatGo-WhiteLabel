@@ -5,17 +5,29 @@ from .models import User
 
 
 class RegisterSerializer(serializers.ModelSerializer):
-    password  = serializers.CharField(write_only=True, min_length=8)
-    password2 = serializers.CharField(write_only=True)
+    password  = serializers.CharField(write_only=True, min_length=8, error_messages={
+        "min_length": "Le mot de passe doit contenir au moins 8 caractères.", "blank": "Choisissez un mot de passe.", "required": "Choisissez un mot de passe."})
+    password2 = serializers.CharField(write_only=True, error_messages={"blank": "Confirmez votre mot de passe.", "required": "Confirmez votre mot de passe."})
 
     class Meta:
         model  = User
         fields = ["email","first_name","last_name","phone","phone_visible","role","password","password2"]
+        # Messages lisibles par un client : les messages par défaut (« Un objet Utilisateur avec ce champ email existe déjà »,
+        # « Ce champ ne peut être vide ») ne disent ni quel champ est en cause ni quoi faire.
         extra_kwargs = {
             "role":          {"default": User.CLIENT},
-            "phone":         {"required": True},
+            "email":         {"validators": [], "error_messages": {"invalid": "Cette adresse e-mail n'est pas valide.", "blank": "Indiquez votre adresse e-mail.", "required": "Indiquez votre adresse e-mail."}},
+            "first_name":    {"error_messages": {"blank": "Indiquez votre prénom.", "required": "Indiquez votre prénom."}},
+            "last_name":     {"error_messages": {"blank": "Indiquez votre nom.", "required": "Indiquez votre nom."}},
+            "phone":         {"required": True, "allow_blank": False, "error_messages": {"blank": "Indiquez votre numéro de téléphone.", "required": "Indiquez votre numéro de téléphone.",
+                                                                    "max_length": "Ce numéro de téléphone est trop long (20 caractères maximum)."}},
             "phone_visible": {"required": False, "default": True},
         }
+
+    def validate_email(self, value):
+        if User.objects.filter(email__iexact=value).exists():
+            raise serializers.ValidationError("Un compte existe déjà avec cette adresse e-mail. Connectez-vous, ou utilisez « Mot de passe oublié » si vous ne retrouvez plus votre mot de passe.")
+        return value
 
     def validate_role(self, value):
         """Seuls client et restaurateur peuvent s'inscrire ; l'administration est attribuée en base."""
