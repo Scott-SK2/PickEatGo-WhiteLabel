@@ -223,6 +223,8 @@ export default function PickEatGoClient() {
     } catch {}
   }, [cart, cartRestId, activeRest?._apiId, publicRest?._apiId, orderType, deliveryAddress, deliveryPostcode, note, activeTab]);
   const [menuLoading, setMenuLoading] = useState(false);
+  const [menuError, setMenuError]     = useState(false);   // la carte n'a pas pu être chargée (réseau, serveur) : ce n'est pas « aucun plat »
+  const [menuReload, setMenuReload]   = useState(0);
   const [restReviews, setRestReviews] = useState([]);
   const [reviewsLoading, setReviewsLoading] = useState(false);
 
@@ -385,7 +387,7 @@ export default function PickEatGoClient() {
   // correctement scopées au restaurant (évite de mélanger les menus de plusieurs restaurants)
   useEffect(() => {
   if (!activeRest?._apiId) return;
-  setMenuLoading(true);
+  setMenuLoading(true); setMenuError(false);
   import("../lib/api").then(({ restaurantApi }) => {
     restaurantApi.get(activeRest._apiId)
       .then(data => {
@@ -452,10 +454,10 @@ export default function PickEatGoClient() {
           setPendingReorder(null);
         }
       })
-      .catch(() => {})
+      .catch(() => setMenuError(true))
       .finally(() => setMenuLoading(false));
   });
-}, [activeRest?._apiId]);
+}, [activeRest?._apiId, menuReload]);
 
   // ─── Helpers ────────────────────────────────────────────────────────────────
   const cuisineStr = (c) => Array.isArray(c) ? c.join(", ") : (c || "");
@@ -1009,6 +1011,13 @@ export default function PickEatGoClient() {
             {notice && <div className="rest-notice" onClick={() => setNotice("")}>{notice}</div>}
             {menuLoading ? (
               <div className="loading-menu"><Ic n="loader" s={24} c="#FF6B2C"/><p>Chargement du menu...</p></div>
+            ) : menuError && !(activeRest.categories?.length > 0) ? (
+              <div className="empty-state">
+                <p style={{fontSize:40}}>📡</p>
+                <p className="empty-title">La carte ne s'est pas chargée</p>
+                <p className="empty-sub">Vérifiez votre connexion, puis réessayez.</p>
+                <button className="sh-order-btn" style={{marginTop:14}} onClick={() => setMenuReload(n => n + 1)}>Réessayer</button>
+              </div>
             ) : activeRest.categories?.length > 0 ? (
               <>
                 <div className="cat-tabs">
