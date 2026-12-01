@@ -365,7 +365,7 @@ export default function AdminDashboard() {
           )}
 
           {page==="instance"&&single&&(
-            <div className="fade-in"><div className="card"><InstanceCard info={instance} error={instanceError}/></div></div>
+            <div className="fade-in"><div className="card"><InstanceCard info={instance} error={instanceError} post={post}/></div></div>
           )}
 
           {page==="restaurants"&&!single&&(

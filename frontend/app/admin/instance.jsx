@@ -41,7 +41,39 @@ export function useInstanceInfo(enabled, get, refreshKey = 0) {
   return { info, error };
 }
 
-export default function InstanceCard({ info, error, compact = false }) {
+/**
+ * E-mail de test : le serveur l'envoie tout de suite et répond par la cause et la correction en cas d'échec
+ * (port bloqué par l'hébergeur, identifiants refusés, expéditeur non validé…).
+ */
+function EmailTest({ email, post }) {
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState(null);
+  const run = async () => {
+    setBusy(true); setResult(null);
+    try { setResult(await post("/branding/instance/test-email/", {})); }
+    catch (e) { setResult({ ok: false, cause: e.message || "Le test n'a pas pu être lancé.", remedy: "" }); }
+    finally { setBusy(false); }
+  };
+  return (
+    <div style={{ marginTop: 8, padding: "10px 12px", border: "1px solid #E2E8F0", borderRadius: 10 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+        <span style={{ fontSize: 12, color: "#64748B", flex: "1 1 160px", minWidth: 0, overflowWrap: "anywhere" }}>
+          {email?.configured ? `${email.host} · port ${email.port} · ${email.security}` : "Aucun serveur d'envoi configuré"}
+        </span>
+        <button onClick={run} disabled={busy} style={{ fontSize: 12, fontWeight: 700, padding: "8px 12px", minHeight: 36, borderRadius: 8, border: "1.5px solid #E2E8F0", background: "#fff", color: "#1E293B", cursor: busy ? "wait" : "pointer", fontFamily: "inherit", whiteSpace: "nowrap" }}>{busy ? "Envoi en cours…" : "✉️ Envoyer un e-mail de test"}</button>
+      </div>
+      {result && (
+        <div role="status" style={{ marginTop: 10, padding: "10px 12px", borderRadius: 8, fontSize: 13, lineHeight: 1.5, background: result.ok ? "#F0FDF4" : "#FEF2F2", border: `1px solid ${result.ok ? "#BBF7D0" : "#FECACA"}`, color: "#1E293B" }}>
+          <p style={{ fontWeight: 700, color: result.ok ? "#166534" : "#B91C1C" }}>{result.ok ? "✓ " : "✗ "}{result.cause}</p>
+          {result.remedy && <p style={{ marginTop: 4 }}>{result.remedy}</p>}
+          {!result.ok && result.error && <p style={{ marginTop: 6, fontFamily: "ui-monospace, Menlo, monospace", fontSize: 11, color: "#64748B", overflowWrap: "anywhere" }}>{result.error}</p>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function InstanceCard({ info, error, compact = false, post = null }) {
   if (error) return <div className="empty-sm">Fiche d'instance indisponible : {error}</div>;
   if (!info) return <div className="empty-sm">Chargement de la fiche d'instance…</div>;
   const { licensee, domain, version, services, activity, log } = info;
@@ -73,6 +105,7 @@ export default function InstanceCard({ info, error, compact = false }) {
             <Dot ok={services.redis} label="Redis (temps réel, cache)" detail={services.redis ? "configuré" : "mémoire locale (1 processus)"} />
             <Dot ok={services.cloudinary} label="Images Cloudinary" detail={services.cloudinary ? `dossier ${services.cloudinary_folder}` : "stockage local"} />
             <Dot ok={services.smtp} label="E-mails SMTP" detail={services.smtp ? services.email_from : "console (non envoyés)"} />
+            {post && !compact && <EmailTest email={services.email} post={post} />}
             <Dot ok={services.push} label="Clés push VAPID" detail={services.push ? services.push_contact : "non configurées"} />
           </div>
         </div>

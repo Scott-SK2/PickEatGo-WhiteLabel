@@ -96,7 +96,7 @@ REST_FRAMEWORK = {
         "rest_framework.throttling.AnonRateThrottle",
         "rest_framework.throttling.UserRateThrottle",
     ],
-    "DEFAULT_THROTTLE_RATES": {"anon": "100/hour", "user": "1000/hour", "password_reset": "5/hour", "pin_unlock": "30/min"},
+    "DEFAULT_THROTTLE_RATES": {"anon": "100/hour", "user": "1000/hour", "password_reset": "5/hour", "pin_unlock": "30/min", "email_test": "20/hour"},
 }
 
 SIMPLE_JWT = {
@@ -188,7 +188,8 @@ EMAIL_BACKEND       = env("EMAIL_BACKEND", default=(
 EMAIL_PORT          = env.int("EMAIL_PORT", default=587)
 EMAIL_HOST_USER     = env("EMAIL_HOST_USER", default="")
 EMAIL_HOST_PASSWORD = env("EMAIL_HOST_PASSWORD", default="")
-EMAIL_USE_TLS       = env.bool("EMAIL_USE_TLS", default=True)
+EMAIL_USE_SSL       = env.bool("EMAIL_USE_SSL", default=False)     # port 465 (connexion chiffrée d'emblée)
+EMAIL_USE_TLS       = env.bool("EMAIL_USE_TLS", default=True) and not EMAIL_USE_SSL   # STARTTLS (ports 587 et 2525) ; exclusif avec SSL
 EMAIL_TIMEOUT        = env.int("EMAIL_TIMEOUT", default=20)     # serveur SMTP injoignable (port bloqué) : échec tracé au lieu d'une attente sans fin
 DEFAULT_FROM_EMAIL  = env("DEFAULT_FROM_EMAIL", default="PickEatGo <no-reply@pickeatgo.app>")
 

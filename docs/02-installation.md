@@ -56,7 +56,7 @@ Variables : `NEXT_PUBLIC_API_URL` (défaut `http://localhost:8000/api/v1`) et
 | `CORS_ALLOWED_ORIGINS` | Oui | Origine du frontend, par exemple `https://pick-eat-go.vercel.app`. |
 | `FRONTEND_URL` | | Base des liens dans les e-mails (mot de passe oublié). Par défaut la première origine CORS. |
 | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`, `CLOUDINARY_FOLDER` | Recommandé | Stockage des images. Sans cloud name, les fichiers sont écrits localement. |
-| `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `EMAIL_USE_TLS`, `DEFAULT_FROM_EMAIL` | Recommandé | Envoi des e-mails. Sans `EMAIL_HOST`, les e-mails sont écrits dans les journaux. |
+| `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `EMAIL_USE_TLS`, `DEFAULT_FROM_EMAIL` | Recommandé | Envoi des e-mails. Sans `EMAIL_HOST`, les e-mails sont écrits dans les journaux. Sur un service web gratuit Render, utiliser `EMAIL_PORT=2525` (les ports 25, 465 et 587 y sont bloqués). Vérification : console éditeur → Instance → « Envoyer un e-mail de test ». |
 | `EMAIL_SYNC` | | `True` envoie les e-mails dans la requête au lieu d'un fil séparé (tests). |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_ADMIN_EMAIL` | Optionnel | Notifications push. Sans clés, le push est simplement désactivé. |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_RESET_PASSWORD`, `ADMIN_FIRST_NAME`, `ADMIN_LAST_NAME` | Optionnel | Création ou réinitialisation du compte admin au démarrage (voir plus bas). |

@@ -71,6 +71,7 @@ icônes, coordonnées et réseaux, textes légaux avec modèles, lien et QR code
 | PATCH | `/api/v1/branding/` | Propriétaire ou éditeur | Modification des champs de marque ; validation des longueurs et des URL. 404 en mode plateforme. |
 | POST | `/api/v1/branding/icons/` | Propriétaire ou éditeur | multipart `image` (`kind=icons`) : recadrage carré, icônes 192, 512 et maskable (80 % du canevas sur fond orange) ; `source=logo` : génération depuis le logo du restaurant ; `kind=share` : image de partage recadrée en 1200 × 630. |
 | GET | `/api/v1/branding/instance/` | Éditeur (administration) | Fiche technique : licencié, domaine, version (commit Render), démarrage, services (base, Redis, Cloudinary, SMTP, VAPID), activité, journal technique récent. |
+| POST | `/api/v1/branding/instance/test-email/` | Éditeur (administration) | E-mail de test envoyé tout de suite ; répond `ok`, `cause` et `remedy` (port bloqué, identifiants refusés, expéditeur non validé). Corps facultatif `{"to"}`. 20 essais par heure |
 | GET | `/manifest.webmanifest` | Public (frontend) | Manifest généré depuis la marque (nom, nom court, icônes, raccourcis « Commander » et « Mes commandes »), revalidé toutes les 60 s. |
 
 ## Frontend

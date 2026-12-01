@@ -64,7 +64,7 @@ Instance Marque Blanche (un seul restaurant) : ajouter `APP_MODE=single`, `TENAN
 `python manage.py bootstrap_tenant` exécuté dans le shell du service (voir `docs/12-creer-une-instance.md`).
 | `CLOUDINARY_API_SECRET` | depuis le dashboard Cloudinary |
 | `CLOUDINARY_FOLDER` | dossier racine Cloudinary (optionnel, défaut `pickeatgo`) |
-| `EMAIL_HOST` / `EMAIL_PORT` / `EMAIL_HOST_USER` / `EMAIL_HOST_PASSWORD` | SMTP pour les e-mails (optionnel ; sans `EMAIL_HOST`, les e-mails sont affichés dans les logs) |
+| `EMAIL_HOST` / `EMAIL_PORT` / `EMAIL_HOST_USER` / `EMAIL_HOST_PASSWORD` | SMTP pour les e-mails (optionnel ; sans `EMAIL_HOST`, les e-mails sont affichés dans les logs). **Service web gratuit : `EMAIL_PORT=2525`**, Render y bloque les ports 25, 465 et 587. Test : console éditeur → Instance → « Envoyer un e-mail de test » |
 | `DEFAULT_FROM_EMAIL` | expéditeur, ex. `PickEatGo <no-reply@votredomaine.be>` |
 | `FRONTEND_URL` | `https://pick-eat-go.vercel.app` — utilisé dans les liens des e-mails (mot de passe oublié) |
 | `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` / `VAPID_ADMIN_EMAIL` | notifications push (optionnel). Générer une fois avec `python manage.py generate_vapid_keys` (onglet Shell) et coller les deux clés ; sans elles, le push est simplement désactivé |
