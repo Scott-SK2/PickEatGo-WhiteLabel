@@ -86,3 +86,15 @@ Base, dossier d'images, clés VAPID et secrets distincts par instance ; les acc�
 sont nominatifs (compte administration) ; le restaurateur n'a pas d'accès technique. Les règles de
 sécurité de PickEatGo (jetons, permissions, limites de débit, verrous, exports neutralisés,
 en-têtes de production) s'appliquent sans changement : voir [08 · Sécurité](08-securite.md).
+
+## Instance de démonstration
+
+Pour une instance de présentation commerciale, après l'amorçage :
+```
+python manage.py seed_demo --name "Burger House"
+```
+La commande ajoute une identité et un logo, des textes d'accueil, des mentions légales fictives, dix plats
+avec photos et options, la livraison, la fidélité, le code BIENVENUE10, deux employés (codes PIN affichés)
+et deux semaines de ventes avec avis, pour que le tableau de bord et le rapport comptable aient de la
+matière. Elle refuse de s'exécuter sur un restaurant qui a déjà des plats (`--force` complète sans rien
+supprimer) ; `--no-sales` n'ajoute pas les ventes d'exemple.
