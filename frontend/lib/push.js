@@ -57,7 +57,10 @@ export async function enablePush() {
   if (permission !== "granted") throw new Error("Permission refusée. Autorisez les notifications dans les réglages du navigateur.");
   await navigator.serviceWorker.ready;
   let sub = await reg.pushManager.getSubscription();
-  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(key) });
+  if (!sub) {
+    try { sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(key) }); }
+    catch { throw new Error("L'activation a échoué sur cet appareil. Vérifiez que les notifications sont autorisées dans ses réglages, puis réessayez."); }
+  }
   const r = await apiFetchRaw(`/notifications/push/subscription/`, { method: "POST", body: JSON.stringify(sub.toJSON()) });
   if (!r.ok) throw new Error("Impossible d'enregistrer l'abonnement.");
   return true;

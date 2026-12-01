@@ -123,5 +123,11 @@ promu admin et perdrait l'accès à son tableau de bord.
 1. Dans le shell du service : `python manage.py generate_vapid_keys`.
 2. Coller `VAPID_PUBLIC_KEY` et `VAPID_PRIVATE_KEY` dans les variables du service, avec
    `VAPID_ADMIN_EMAIL` (une adresse de contact).
-3. Redéployer. Le bouton d'activation apparaît dans le profil client et dans les
-   paramètres du restaurateur.
+3. Redéployer. Le réglage se trouve dans le profil client (avatar en haut à droite →
+   « Notifications de commande ») et dans le tableau de bord (Paramètres → « Notifications push »).
+
+Le réglage est toujours affiché, avec son état : **Activées**, **Désactivées**, **Bloquées**
+(refusées sur l'appareil : la marche à suivre pour les réautoriser est indiquée) ou
+**Indisponibles** (clés VAPID absentes, navigateur sans push, ou iPhone sur lequel l'application
+n'est pas encore installée sur l'écran d'accueil : iOS n'autorise les notifications que pour une
+application installée, à partir d'iOS 16.4). Il est propre à chaque appareil.
