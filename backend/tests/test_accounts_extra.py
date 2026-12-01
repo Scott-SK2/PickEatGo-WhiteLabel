@@ -133,3 +133,18 @@ class TestRegisterMessages:
         r = api_client.post("/api/v1/auth/register/", self.PAYLOAD, format="json")
         assert r.status_code == 201 and r.data["user"]["email"] == "nouveau@test.com"
 
+
+@pytest.mark.django_db
+def test_email_failure_is_logged_not_silent(client_user, settings, caplog, monkeypatch):
+    """Un envoi refusé par le serveur SMTP laisse une trace lisible dans le journal (console éditeur → Instance)."""
+    import smtplib
+    from apps.notifications import emails
+    settings.EMAIL_SYNC = True
+
+    def refuse(*args, **kwargs):
+        raise smtplib.SMTPAuthenticationError(535, b"Authentication failed")
+    monkeypatch.setattr(emails, "send_mail", refuse)
+    with caplog.at_level("WARNING"):
+        emails._send("Réinitialisation", "corps", client_user.email)          # ne lève pas : l'appelant n'est jamais bloqué
+    assert "E-mail non envoyé à client@test.com" in caplog.text and "SMTPAuthenticationError" in caplog.text
+

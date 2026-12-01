@@ -29,9 +29,10 @@ def _send(subject, body, to, sync=None, from_email=None):
 
     def run():
         try:
-            send_mail(subject, body, sender, [to], fail_silently=True)
-        except Exception as e:      # SMTP indisponible : on ne bloque jamais la commande
-            log.warning("E-mail non envoyé (%s) : %s", subject, e)
+            send_mail(subject, body, sender, [to], fail_silently=False)
+        except Exception as e:      # SMTP indisponible : on ne bloque jamais la commande, mais l'échec est tracé
+            # Visible dans la console éditeur → Instance → journal technique (identifiants refusés, expéditeur non autorisé, port bloqué…)
+            log.warning("E-mail non envoyé à %s (%s) : %s: %s", to, subject, type(e).__name__, e)
 
     if sync:
         run()
