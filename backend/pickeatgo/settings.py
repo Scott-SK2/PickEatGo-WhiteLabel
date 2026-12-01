@@ -189,6 +189,7 @@ EMAIL_PORT          = env.int("EMAIL_PORT", default=587)
 EMAIL_HOST_USER     = env("EMAIL_HOST_USER", default="")
 EMAIL_HOST_PASSWORD = env("EMAIL_HOST_PASSWORD", default="")
 EMAIL_USE_TLS       = env.bool("EMAIL_USE_TLS", default=True)
+EMAIL_TIMEOUT        = env.int("EMAIL_TIMEOUT", default=20)     # serveur SMTP injoignable (port bloqué) : échec tracé au lieu d'une attente sans fin
 DEFAULT_FROM_EMAIL  = env("DEFAULT_FROM_EMAIL", default="PickEatGo <no-reply@pickeatgo.app>")
 
 # URL publique du frontend (liens dans les e-mails : réinitialisation de mot de passe…)
