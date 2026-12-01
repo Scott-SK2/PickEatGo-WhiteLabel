@@ -5,28 +5,36 @@ tenant/views.py — Points d'entrée de l'édition Marque Blanche.
   PATCH /api/v1/branding/            O / A       modification des champs de marque
   POST  /api/v1/branding/icons/      O / A       icônes 192 / 512 / maskable (envoi ou génération depuis le logo), image de partage
   GET   /api/v1/branding/instance/   A           fiche technique de l'instance (console éditeur)
+  POST  /api/v1/branding/instance/test-email/  A  e-mail de test synchrone : cause et correction en cas d'échec
 """
+import logging
 import os
 import uuid
 from datetime import datetime, timezone as dt_timezone
 
 from django.conf import settings
 from django.core.cache import cache
+from django.core.exceptions import ValidationError
 from django.core.files.base import ContentFile
+from django.core.validators import validate_email
 from django.utils import timezone
 from rest_framework import parsers, permissions, status
 from rest_framework.response import Response
+from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
 from apps.menus.views import cloudinary_upload, cloudinary_destroy, validate_image_file
+from apps.notifications.diagnostic import email_config, send_test_email
 from apps.restaurants.serializers import RestaurantDetailSerializer
 
 from . import logbuffer
-from .brand import PLATFORM_NAME
+from .brand import PLATFORM_NAME, brand_context
 from .context import BRANDING_CACHE_KEY, app_mode, get_tenant_restaurant, is_single_mode, powered_by_badge, tenant_timezone
 from .icons import build_icons, normalize_share_image
 from .models import Branding, DEFAULT_THEME_COLOR, DEFAULT_BACKGROUND_COLOR
 from .serializers import BrandingSerializer, BrandingIconsSerializer
+
+log = logging.getLogger(__name__)
 
 STARTED_AT = datetime.now(dt_timezone.utc)
 CACHE_SECONDS = 60
@@ -262,6 +270,7 @@ class InstanceInfoView(APIView):
                 "cloudinary_folder": settings.CLOUDINARY_STORAGE.get("PREFIX"),
                 "smtp": bool(getattr(settings, "EMAIL_HOST", "")),
                 "email_from": getattr(settings, "DEFAULT_FROM_EMAIL", ""),
+                "email": email_config(),          # serveur, port, chiffrement — aucun secret
                 "push": bool(getattr(settings, "VAPID_PUBLIC_KEY", "") and getattr(settings, "VAPID_PRIVATE_KEY", "")),
                 "push_contact": getattr(settings, "VAPID_ADMIN_EMAIL", ""),
             },
@@ -274,3 +283,28 @@ class InstanceInfoView(APIView):
             },
             "log": logbuffer.recent(50),
         })
+
+
+class InstanceTestEmailView(APIView):
+    """
+    POST /api/v1/branding/instance/test-email/ — envoie un e-mail de test et dit pourquoi il échoue, le cas échéant.
+    Réservé à l'éditeur. Corps facultatif : {"to": "adresse"} (par défaut, l'adresse du compte connecté).
+    Répond toujours 200 : `ok` indique si le serveur d'envoi a accepté le message, `cause` et `remedy` l'expliquent.
+    """
+    permission_classes = [permissions.IsAuthenticated]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "email_test"
+
+    def post(self, request):
+        if not request.user.is_admin_user:
+            return Response({"detail": "Accès réservé à l'éditeur."}, status=status.HTTP_403_FORBIDDEN)
+        to = str(request.data.get("to") or request.user.email or "").strip()
+        try:
+            validate_email(to)
+        except ValidationError:
+            return Response({"detail": "Adresse e-mail invalide."}, status=status.HTTP_400_BAD_REQUEST)
+        brand = brand_context()           # même nom d'expéditeur que les e-mails réels (« Resto via PickEatGo <adresse> »)
+        result = send_test_email(to, app_name=brand["app_name"], from_email=brand["from_email"])
+        if not result["ok"]:
+            log.warning("E-mail de test non envoyé à %s : %s", to, result["error"] or result["cause"])
+        return Response(result)
