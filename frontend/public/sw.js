@@ -2,6 +2,9 @@
    Édition Marque Blanche : le titre, l'icône et le nom de l'application sont portés par la charge utile. */
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
+// Gestionnaire réseau transparent : certains navigateurs (Samsung Internet, anciens Chrome) ne proposent
+// l'installation que si le service worker en a un. Rien n'est mis en cache : le navigateur fait la requête normalement.
+self.addEventListener("fetch", () => {});
 
 self.addEventListener("push", (event) => {
   let data = {};
