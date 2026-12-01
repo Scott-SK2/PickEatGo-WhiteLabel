@@ -1397,7 +1397,7 @@ export default function PickEatGoClient() {
 
         {/* ══ PROFIL ══ */}
         {flashMsg && <div className="flash-msg" role="status">{flashMsg}</div>}
-        {page === "profile" && <ProfilePage user={user} proHome={proHome} onBack={() => setPage("home")} onHistory={() => setPage("history")}/>}
+        {page === "profile" && <ProfilePage user={user} proHome={proHome} appName={brand.app_name} onBack={() => setPage("home")} onHistory={() => setPage("history")}/>}
 
         {/* ══ HISTORIQUE ══ */}
         {page === "history" && <HistoryPage user={user} onBack={() => setPage("home")} onReorder={reorder} single={single}/>}
@@ -1471,7 +1471,7 @@ function RatingWidget({ orderId, restaurantName, onDone }) {
 }
 
 // ─── Page Profil ─────────────────────────────────────────────────────────────
-function ProfilePage({ user, proHome, onBack, onHistory }) {
+function ProfilePage({ user, proHome, appName, onBack, onHistory }) {
   const API = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api/v1";
   const [form, setForm]   = useState({ first_name: user?.first_name||"", last_name: user?.last_name||"", email: user?.email||"", phone: user?.phone||"" });
   const [saving, setSaving] = useState(false);
@@ -1575,7 +1575,7 @@ function ProfilePage({ user, proHome, onBack, onHistory }) {
 
       {/* Actions rapides */}
       <div style={{background:"#fff",borderRadius:16,border:"1px solid #E2E8F0",padding:"6px 20px",marginBottom:16}}>
-        <PushToggle label="Notifications de commande" hint="Confirmée, en préparation, prête : vous êtes prévenu même l'application fermée." />
+        <PushToggle label="Notifications de commande" appName={appName || undefined} hint="Confirmée, en préparation, prête : vous êtes prévenu même l'application fermée." />
       </div>
 
       <div style={{background:"#fff",borderRadius:16,border:"1px solid #E2E8F0",overflow:"hidden",marginBottom:16}}>

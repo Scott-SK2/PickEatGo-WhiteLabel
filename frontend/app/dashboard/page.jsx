@@ -1224,7 +1224,7 @@ export default function RestaurantDashboard() {
                 <div className="card">
                   <div className="card-hd"><h3 className="card-title">Notifications push</h3></div>
                   <p style={{fontSize:12,color:"#64748B",marginBottom:6}}>Soyez alerté d'une nouvelle commande même quand le tableau de bord est fermé (tablette, téléphone). Réglage par appareil.</p>
-                  <PushToggle label="Nouvelle commande sur cet appareil" withTest onMessage={(t,ok)=>showToast(t,ok?"success":"error")} />
+                  <PushToggle label="Nouvelle commande sur cet appareil" withTest staff appName={restaurant?.name||undefined} onMessage={(t,ok)=>showToast(t,ok?"success":"error")} />
                 </div>
                 <div className="card">
                   <div className="card-hd"><h3 className="card-title">🖨 Impression des tickets</h3></div>
