@@ -20,7 +20,7 @@
 // Variables : AUDIT_BASE (adresse du frontend), AUDIT_PIN (code d'un employé, 4826 par défaut), CHROMIUM (chemin
 // de l'exécutable si Playwright ne trouve pas le sien), CAPTURES=0 pour ne pas enregistrer d'images.
 // Sortie : <dossier>/rapport.json, <dossier>/captures/*.png et un résumé regroupé par élément.
-// Le débit de l'API (100 requêtes par heure pour un visiteur) doit être relevé le temps de l'audit.
+// Le débit de l'API (600 requêtes par heure pour un visiteur) doit être relevé le temps de l'audit.
 let chromium;
 try { ({ chromium } = require("playwright")); } catch { ({ chromium } = require("playwright-core")); }
 const fs = require("fs");

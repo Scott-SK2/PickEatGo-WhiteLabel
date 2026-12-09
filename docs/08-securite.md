@@ -52,7 +52,7 @@ Règles d'application côté serveur :
 
 ## Protection contre les abus
 
-- Limites de débit : 100 requêtes/heure pour les anonymes, 1000/heure pour les connectés,
+- Limites de débit : 600 requêtes/heure par adresse IP pour les anonymes (plusieurs clients partagent souvent la même adresse : Wi-Fi du restaurant, opérateur mobile), 100/heure pour la connexion, l'inscription et le nouveau mot de passe, 1000/heure pour les connectés,
   5/heure pour la réinitialisation de mot de passe, 30/minute pour le déverrouillage PIN.
 - Double envoi : verrous de ligne sur l'avancement et l'annulation, incrément atomique des
   codes promo, recomptage de la capacité des créneaux sous verrou, stock jamais négatif.

@@ -96,7 +96,11 @@ REST_FRAMEWORK = {
         "rest_framework.throttling.AnonRateThrottle",
         "rest_framework.throttling.UserRateThrottle",
     ],
-    "DEFAULT_THROTTLE_RATES": {"anon": "100/hour", "user": "1000/hour", "password_reset": "5/hour", "pin_unlock": "30/min", "email_test": "20/hour"},
+    # anon : par adresse IP. Plusieurs clients sur le même Wi-Fi (celui du restaurant) ou derrière le même opérateur
+    # mobile partagent ce compteur, et l'application recharge les horaires toute seule : 100/heure bloquait à l'heure de
+    # pointe. auth : connexion, inscription et nouveau mot de passe gardent leur propre plafond de 100/heure, pour que
+    # le relèvement de la limite générale ne facilite pas les essais de mots de passe.
+    "DEFAULT_THROTTLE_RATES": {"anon": "600/hour", "user": "1000/hour", "auth": "100/hour", "password_reset": "5/hour", "pin_unlock": "30/min", "email_test": "20/hour"},
 }
 
 SIMPLE_JWT = {

@@ -118,7 +118,7 @@ SELFTEST=1 node tools/audit-ecrans.js      # les 10 détecteurs sur une page vol
 ```
 
 La préparation crée quatre commandes en cours, un compte éditeur local et une session
-longue par rôle ; elle refuse de tourner hors `DEBUG`. Le débit de l'API (100 requêtes par
+longue par rôle ; elle refuse de tourner hors `DEBUG`. Le débit de l'API (600 requêtes par
 heure pour un visiteur) doit être relevé le temps de l'audit, qui charge des centaines de
 pages depuis la même adresse. Le code de sortie est non nul dès qu'une anomalie, une étape
 non atteinte ou une erreur JavaScript est relevée. Compte rendu du dernier audit :

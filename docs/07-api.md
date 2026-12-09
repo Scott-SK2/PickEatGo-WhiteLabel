@@ -165,5 +165,5 @@ Champs en lecture d'un plat : `image_url`, `image_urls`, `photos`, `is_out_of_st
 
 - Images : JPEG, PNG ou WebP, 5 Mo maximum ; 5 photos par plat, 10 photos du lieu.
 - Commentaire d'avis : 1000 caractères ; légende de photo : 80 ; message de livraison : 200.
-- Débit : anonymes 100 requêtes/heure, connectés 1000/heure, réinitialisation 5/heure,
+- Débit : anonymes 600 requêtes/heure par adresse IP, connexion / inscription / nouveau mot de passe 100/heure, connectés 1000/heure, réinitialisation 5/heure,
   PIN 30/minute.

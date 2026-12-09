@@ -1,6 +1,7 @@
 """accounts/views.py"""
 from rest_framework import generics, permissions, status
 from rest_framework.response import Response
+from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 from rest_framework_simplejwt.views import TokenObtainPairView
 from rest_framework_simplejwt.tokens import RefreshToken
@@ -12,6 +13,8 @@ class RegisterView(generics.CreateAPIView):
     """POST /api/v1/auth/register/"""
     serializer_class   = RegisterSerializer
     permission_classes = [permissions.AllowAny]
+    throttle_classes   = [ScopedRateThrottle]
+    throttle_scope     = "auth"
 
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
@@ -29,6 +32,8 @@ class RegisterView(generics.CreateAPIView):
 class LoginView(TokenObtainPairView):
     """POST /api/v1/auth/login/"""
     serializer_class = CustomTokenObtainPairSerializer
+    throttle_classes = [ScopedRateThrottle]      # plafond propre aux essais de connexion, indépendant de la navigation
+    throttle_scope   = "auth"
 
 
 class MeView(generics.RetrieveUpdateAPIView):
@@ -83,7 +88,6 @@ class UserDetailView(generics.RetrieveUpdateDestroyAPIView):
 
 
 # ── Mot de passe ───────────────────────────────────────────────────────────────
-from rest_framework.throttling import ScopedRateThrottle
 import secrets
 from django.shortcuts import get_object_or_404
 
@@ -167,6 +171,8 @@ class PasswordResetRequestView(APIView):
 class PasswordResetConfirmView(APIView):
     """POST /api/v1/auth/password-reset/confirm/ {"uid", "token", "new_password"}"""
     permission_classes = [permissions.AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "auth"
 
     def post(self, request):
         try:
