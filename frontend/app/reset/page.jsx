@@ -10,7 +10,9 @@ const API = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api/v1";
 function ResetForm() {
   const params = useSearchParams();
   const router = useRouter();
-  const uid = params.get("uid") || "", token = params.get("token") || "";
+  // Lus une seule fois, à l'arrivée : l'adresse est nettoyée juste après, et Next.js répercute ce changement sur
+  // useSearchParams — relire les paramètres à chaque rendu les faisait disparaître (« Lien incomplet » à tort).
+  const [{ uid, token }] = useState(() => ({ uid: params.get("uid") || "", token: params.get("token") || "" }));
   // Le jeton ne reste pas dans l'historique du navigateur
   useEffect(() => { if (uid && token) window.history.replaceState(null, "", "/reset"); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [pwd, setPwd] = useState(""); const [pwd2, setPwd2] = useState("");
