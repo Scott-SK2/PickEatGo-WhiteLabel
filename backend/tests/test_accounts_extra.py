@@ -148,3 +148,39 @@ def test_email_failure_is_logged_not_silent(client_user, settings, caplog, monke
         emails._send("Réinitialisation", "corps", client_user.email)          # ne lève pas : l'appelant n'est jamais bloqué
     assert "E-mail non envoyé à client@test.com" in caplog.text and "SMTPAuthenticationError" in caplog.text
 
+
+
+@pytest.mark.django_db
+class TestAdminChangesEmail:
+    """Console éditeur : corriger l'adresse e-mail d'un compte (adresse mal saisie ou inexistante)."""
+
+    def url(self, user):
+        return f"/api/v1/auth/users/{user.id}/"
+
+    def test_admin_only(self, api_client, restaurateur_user, client_user):
+        api_client.force_authenticate(restaurateur_user)
+        assert api_client.patch(self.url(client_user), {"email": "nouveau@example.com"}, format="json").status_code == 403
+        client_user.refresh_from_db()
+        assert client_user.email != "nouveau@example.com"
+
+    def test_new_address_becomes_the_login(self, api_client, admin_user, restaurateur_user):
+        old = restaurateur_user.email
+        restaurateur_user.set_password("Mot-De-Passe-9"); restaurateur_user.save()
+        api_client.force_authenticate(admin_user)
+        r = api_client.patch(self.url(restaurateur_user), {"email": "  resto.corrige@example.com "}, format="json")
+        assert r.status_code == 200 and r.data["email"] == "resto.corrige@example.com"
+        api_client.force_authenticate(None)
+        login = lambda e: api_client.post("/api/v1/auth/login/", {"email": e, "password": "Mot-De-Passe-9"}, format="json").status_code
+        assert login("resto.corrige@example.com") == 200 and login(old) == 401      # le mot de passe, lui, ne change pas
+
+    def test_address_of_another_account_is_refused(self, api_client, admin_user, restaurateur_user, client_user):
+        api_client.force_authenticate(admin_user)
+        for taken in (client_user.email, client_user.email.upper()):
+            r = api_client.patch(self.url(restaurateur_user), {"email": taken}, format="json")
+            assert r.status_code == 400 and "Un autre compte utilise déjà cette adresse" in str(r.data["email"])
+        # réenregistrer sa propre adresse (changement de casse) reste permis
+        assert api_client.patch(self.url(restaurateur_user), {"email": restaurateur_user.email.upper()}, format="json").status_code == 200
+
+    def test_invalid_address_is_refused(self, api_client, admin_user, client_user):
+        api_client.force_authenticate(admin_user)
+        assert api_client.patch(self.url(client_user), {"email": "pas-une-adresse"}, format="json").status_code == 400

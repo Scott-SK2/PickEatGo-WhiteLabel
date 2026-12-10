@@ -55,6 +55,17 @@ class UserSerializer(serializers.ModelSerializer):
         fields = ["id","email","first_name","last_name","full_name","phone","phone_visible",
                   "role","avatar","is_active","is_verified","is_flagged","created_at"]
         read_only_fields = ["id","is_verified","is_flagged","created_at"]
+        extra_kwargs = {"email": {"validators": []}}      # unicité vérifiée ci-dessous, sans tenir compte de la casse et avec un message clair
+
+    def validate_email(self, value):
+        """Correction de l'adresse par l'éditeur (console) : elle reste unique, sans tenir compte de la casse."""
+        value = (value or "").strip()
+        others = User.objects.filter(email__iexact=value)
+        if self.instance is not None:
+            others = others.exclude(pk=self.instance.pk)
+        if others.exists():
+            raise serializers.ValidationError("Un autre compte utilise déjà cette adresse e-mail.")
+        return value
 
 
 class MeSerializer(UserSerializer):
