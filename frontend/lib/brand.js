@@ -101,6 +101,15 @@ export function brandMetadata(b) {
   };
 }
 
+/**
+ * Nom de l'application du restaurateur (tableau de bord installé) : « Burger House · Gestion » en entier,
+ * « Gestion » sous l'icône — à côté de l'application des clients, qui porte le nom du restaurant.
+ */
+export function proAppName(b) {
+  const base = b.single ? (b.brand.app_name || PLATFORM_NAME) : PLATFORM_NAME;
+  return { name: `${base} · Gestion`, shortName: "Gestion" };
+}
+
 /** Liens sociaux non vides, dans un ordre stable. */
 export const SOCIAL_ORDER = [["website", "Site web", "🌐"], ["facebook", "Facebook", "📘"], ["instagram", "Instagram", "📸"], ["tiktok", "TikTok", "🎵"]];
 export function socialLinks(brand) {

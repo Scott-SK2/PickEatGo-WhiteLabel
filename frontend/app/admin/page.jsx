@@ -115,6 +115,9 @@ export default function AdminDashboard() {
   const [userFilter, setUserFilter]   = useState("all");
   const [selectedRest, setSelectedRest] = useState(null);
   const [selectedUser, setSelectedUser] = useState(null);
+  const [emailEdit, setEmailEdit]       = useState(null);     // null : fermé ; sinon l'adresse en cours de saisie
+  const [emailSaving, setEmailSaving]   = useState(false);
+  useEffect(()=>{ setEmailEdit(null); },[selectedUser?.id]);  // autre fiche ou fiche fermée : la saisie en cours est abandonnée
   const [confirmModal, setConfirmModal] = useState(null);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [toast, setToast]             = useState(null);
@@ -161,6 +164,16 @@ export default function AdminDashboard() {
   const blockUser   =async(id)=>{try{await patch(`/auth/users/${id}/`,{is_active:false});setUsers(p=>p.map(u=>u.id===id?{...u,is_active:false}:u));setConfirmModal(null);setSelectedUser(null);showToast("Utilisateur bloqué");}catch(e){showToast(e.message,"error");}};
   const unblockUser =async(id)=>{try{await patch(`/auth/users/${id}/`,{is_active:true});setUsers(p=>p.map(u=>u.id===id?{...u,is_active:true}:u));setConfirmModal(null);showToast("Débloqué ✓");}catch(e){showToast(e.message,"error");}};
   const deleteUser  =async(id)=>{try{await del(`/auth/users/${id}/`);setUsers(p=>p.filter(u=>u.id!==id));setConfirmModal(null);setSelectedUser(null);showToast("Compte supprimé");}catch(e){showToast(e.message,"error");}};
+  // Adresse e-mail d'un compte (saisie erronée, adresse qui n'existe pas) : c'est aussi son identifiant de connexion
+  const changeEmail=async(u)=>{
+    const email=(emailEdit||"").trim();
+    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){showToast("Adresse e-mail invalide","error");return;}
+    if(email.toLowerCase()===String(u.email||"").toLowerCase()){setEmailEdit(null);return;}
+    setEmailSaving(true);
+    try{const r=await patch(`/auth/users/${u.id}/`,{email});setUsers(p=>p.map(x=>x.id===u.id?{...x,email:r.email}:x));setSelectedUser(p=>p&&p.id===u.id?{...p,email:r.email}:p);setEmailEdit(null);showToast("Adresse e-mail modifiée ✓");}
+    catch(e){showToast((Array.isArray(e.data?.email)&&e.data.email[0])||e.message,"error");}
+    finally{setEmailSaving(false);}
+  };
   // Mot de passe temporaire : généré côté serveur, renvoyé une seule fois, les sessions de l'utilisateur sont fermées
   const resetPassword=async(id,name)=>{try{const r=await post(`/auth/users/${id}/reset-password/`);setConfirmModal(null);setSelectedUser(null);setCopiedPw(false);setResetResult({name,email:r.email,password:r.temporary_password});}catch(e){showToast(e.message,"error");}};
   const copyTempPassword=async()=>{try{await navigator.clipboard.writeText(resetResult.password);setCopiedPw(true);}catch{showToast("Copie impossible : sélectionnez le texte","error");}};
@@ -472,7 +485,19 @@ export default function AdminDashboard() {
                         <div key={k} className="detail-field"><p className="detail-key">{k}</p><p className="detail-val">{v}</p></div>
                       ))}
                     </div>
+                    {emailEdit!==null&&(
+                      <form onSubmit={e=>{e.preventDefault();changeEmail(selectedUser);}} style={{padding:"0 24px 16px"}}>
+                        <label className="detail-key" htmlFor="new-email" style={{display:"block",marginBottom:6}}>Nouvelle adresse e-mail</label>
+                        <input id="new-email" className="fi" type="email" autoFocus required value={emailEdit} onChange={e=>setEmailEdit(e.target.value)} placeholder="nom@exemple.be" style={{width:"100%",padding:"10px 12px",border:"1.5px solid var(--border)",borderRadius:10,fontSize:14,fontFamily:"inherit"}}/>
+                        <p style={{fontSize:12,color:"#64748B",margin:"8px 0 10px",lineHeight:1.5}}>Cette adresse devient son identifiant de connexion et reçoit ses e-mails (mot de passe oublié, confirmations). Son mot de passe ne change pas. Prévenez-le.</p>
+                        <div style={{display:"flex",gap:8}}>
+                          <button type="submit" className="full-btn indigo" disabled={emailSaving}>{emailSaving?"Enregistrement…":"Enregistrer"}</button>
+                          <button type="button" className="full-btn grey" onClick={()=>setEmailEdit(null)}>Annuler</button>
+                        </div>
+                      </form>
+                    )}
                     <div className="detail-footer">
+                      {emailEdit===null&&<button className="full-btn grey" onClick={()=>setEmailEdit(selectedUser.email||"")}>✉️ Modifier l'adresse e-mail</button>}
                       {selectedUser.is_active?<button className="full-btn yellow" onClick={()=>setConfirmModal({type:"block_user",id:selectedUser.id,name:`${selectedUser.first_name} ${selectedUser.last_name}`})}>⊘ Bloquer</button>:<button className="full-btn green" onClick={()=>unblockUser(selectedUser.id)}>↺ Débloquer</button>}
                       <button className="full-btn indigo" onClick={()=>setConfirmModal({type:"reset_pw",id:selectedUser.id,name:`${selectedUser.first_name} ${selectedUser.last_name}`,email:selectedUser.email})}>🔑 Réinitialiser le mot de passe</button>
                       <button className="full-btn red" onClick={()=>setConfirmModal({type:"delete_user",id:selectedUser.id,name:`${selectedUser.first_name} ${selectedUser.last_name}`})}>✕ Supprimer</button>

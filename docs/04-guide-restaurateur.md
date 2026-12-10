@@ -15,6 +15,27 @@ comptoir (« Ajouter à l'écran d'accueil »).
    Menu → catégories, plats, photos ; Stocks si vous suivez les quantités.
 4. Une fois validé, mettre l'interrupteur du bandeau sur **Ouvert**.
 
+## Installer le tableau de bord sur un appareil
+
+Le tableau de bord s'installe comme une application sur la tablette de caisse, le téléphone
+ou l'ordinateur. Elle s'appelle **Gestion**, s'ouvre directement sur le tableau de bord en
+plein écran, et reste distincte de l'application que vos clients installent (qui porte le nom
+du restaurant) : les deux peuvent cohabiter sur le même appareil.
+
+- Une bannière « Installer le tableau de bord sur cet appareil » apparaît en haut de chaque
+  rubrique tant que l'application n'est pas installée ; la croix la masque sur cet appareil.
+- Le même bouton reste disponible dans **Paramètres → Compte → Installer sur cet appareil**.
+- Android, ordinateur (Chrome ou Edge) : le bouton ouvre la fenêtre d'installation du
+  navigateur. iPhone et iPad : ouvrir le tableau de bord dans Safari, bouton Partager, puis
+  « Sur l'écran d'accueil ».
+- Un appui long sur l'icône propose trois raccourcis : Commandes, Carte, Ventes.
+- Si la session a expiré, l'application s'ouvre sur la page de connexion puis revient au
+  tableau de bord.
+
+Pour être alerté d'une nouvelle commande application fermée, activer ensuite
+**Paramètres → Notifications push** sur chaque appareil (sur iPhone et iPad, seulement une
+fois l'application installée).
+
 ## Le bandeau du haut
 
 - **État** : « Ouvert · ferme à 22:00 » (vert), « Fermé · ouvre à 11:30 » ou « Fermé ·

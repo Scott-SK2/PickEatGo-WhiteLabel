@@ -27,6 +27,13 @@ Clients et restaurateurs, recherche par nom ou e-mail, filtre actifs / bloqués.
 peut être **bloqué** (il ne peut plus se connecter) ou **supprimé**. Les comptes admin ne
 sont pas listés ici : ils se gèrent dans l'administration Django.
 
+**Corriger l'adresse e-mail d'un compte.** L'application ne vérifie pas qu'une adresse existe
+au moment où le compte est créé : une faute de frappe ou une adresse inventée passe. Fiche de
+l'utilisateur → **Modifier l'adresse e-mail**. La nouvelle adresse devient son identifiant de
+connexion et reçoit ses e-mails ; son mot de passe ne change pas. Une adresse déjà utilisée
+par un autre compte est refusée. Prévenir la personne, puis lui faire faire « Mot de passe
+oublié » si elle ne connaît plus son mot de passe.
+
 ## Signalements
 
 Signalements déposés par les utilisateurs à propos d'un restaurant ou d'un autre
