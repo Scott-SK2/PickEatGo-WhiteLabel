@@ -6,7 +6,7 @@ import { useRef, useState, useEffect, useCallback } from "react";
 import { useAuth } from "../../lib/AuthContext";
 import { printTicket, previewTicket, getPrintPrefs, setPrintPrefs } from "../../lib/ticket";
 import PushToggle from "../PushToggle";
-import { InstallButton, INSTALL_CSS } from "../single";
+import { InstallButton, InstallBanner, INSTALL_CSS } from "../single";
 import { registerServiceWorker } from "../../lib/push";
 import Lightbox from "../Lightbox";
 import { openState, localNow } from "../../lib/hours";
@@ -532,7 +532,9 @@ function TeamCard({restaurant,employees,setEmployees,showToast}) {
 }
 
 export default function RestaurantDashboard() {
-  const {user} = useAuth();
+  const {user, loading: authLoading} = useAuth();
+  // Application installée ouverte sans session (ou session expirée) : on va droit à la connexion, qui ramène ici.
+  useEffect(()=>{ if(!authLoading && !user) window.location.replace("/login"); },[authLoading,user]);
   const brandCtx = useBrand();                 // édition Marque Blanche : mode single → carte « Mon application »
   const single = brandCtx.single;
   const [page,setPage]               = useState("dashboard");
@@ -842,7 +844,10 @@ export default function RestaurantDashboard() {
     setNewLine({ingredient:"",qty:""});
   };
 
-  if(!user) return (<><style>{CSS}</style><div style={{display:"flex",alignItems:"center",justifyContent:"center",minHeight:"100vh",background:"#0F172A",color:"#fff",textAlign:"center"}}><div><p style={{fontSize:48,marginBottom:16}}>🍔</p><h2 style={{fontFamily:"'Sora',sans-serif",fontSize:24,marginBottom:12}}>Accès restreint</h2><button onClick={()=>window.location.href="/login"} style={{background:"#FF6B2C",color:"#fff",border:"none",borderRadius:12,padding:"12px 24px",fontSize:16,fontWeight:700,cursor:"pointer"}}>Se connecter</button></div></div></>);
+  if(!user) return (<><style>{CSS}</style><div style={{display:"flex",alignItems:"center",justifyContent:"center",minHeight:"100dvh",background:"#0F172A",color:"#fff",textAlign:"center",padding:24}}><div>
+    <p style={{fontSize:15,color:"#94A3B8",marginBottom:16}}>{authLoading?"Chargement…":"Ouverture de la page de connexion…"}</p>
+    {!authLoading&&<button onClick={()=>window.location.href="/login"} style={{background:"#FF6B2C",color:"#fff",border:"none",borderRadius:12,padding:"12px 24px",fontSize:16,fontWeight:700,cursor:"pointer",fontFamily:"inherit"}}>Se connecter</button>}
+  </div></div></>);
   if(loading) return (<><style>{CSS}</style><div style={{display:"flex",alignItems:"center",justifyContent:"center",minHeight:"100vh",background:"#0F172A",color:"#fff",textAlign:"center",fontFamily:"'Sora',sans-serif"}}><div><p style={{fontSize:48,marginBottom:16}}>🍔</p><p>Chargement...</p></div></div></>);
   if(!restaurant) return (<><style>{CSS}</style><div style={{display:"flex",alignItems:"center",justifyContent:"center",minHeight:"100vh",background:"#F8FAFC"}}><div style={{textAlign:"center",maxWidth:400,padding:32}}><p style={{fontSize:64,marginBottom:16}}>🏪</p><h2 style={{fontFamily:"'Sora',sans-serif",fontSize:24,marginBottom:12}}>Aucun restaurant associé</h2><p style={{color:"#64748B",marginBottom:24}}>Votre compte n'est lié à aucun restaurant. Contactez {single?`l'éditeur (${brandCtx.platformName})`:"l'équipe PickEatGo"} pour activer votre établissement.</p><button onClick={()=>{localStorage.clear();window.location.href="/login";}} style={{background:"#FF6B2C",color:"#fff",border:"none",borderRadius:12,padding:"12px 24px",fontSize:14,fontWeight:700,cursor:"pointer"}}>Se déconnecter</button></div></div></>);
   if(staffMode) return (<><style>{CSS}</style>
@@ -927,6 +932,12 @@ export default function RestaurantDashboard() {
         </header>
 
         <div className="content">
+          {/* Installation du tableau de bord sur l'appareil : proposée sur tous les écrans tant qu'elle n'est ni faite ni écartée */}
+          <div className="ib-dash">
+            <InstallBanner appName={`${restaurant?.name||"le tableau de bord"} · Gestion`} what="le tableau de bord" storageKey="pickeatgo_install_pro_dismissed"
+              title="Installer le tableau de bord sur cet appareil"
+              sub="Une icône « Gestion » sur la tablette de caisse ou le téléphone : ouverture directe sur les commandes, en plein écran, avec les alertes de nouvelle commande."/>
+          </div>
 
           {/* DASHBOARD */}
           {page==="dashboard"&&(
@@ -1261,8 +1272,7 @@ export default function RestaurantDashboard() {
                     <p style={{fontSize:13,color:"#64748B",marginBottom:12}}>{user.first_name} {user.last_name} · {user.email}</p>
                     <div style={{display:"flex",gap:10,flexWrap:"wrap"}}>
                       <button className="btn-secondary" onClick={()=>{try{sessionStorage.setItem("pickeatgo_view_client","1");}catch{};window.location.href="/";}}>🏠 Voir le site client</button>
-                      <style>{INSTALL_CSS}</style>
-                      <InstallButton className="btn-secondary" appName={restaurant?.name||"le tableau de bord"} label="📲 Installer sur cet appareil" what="le tableau de bord"/>
+                      <InstallButton className="btn-secondary" appName={`${restaurant?.name||"le tableau de bord"} · Gestion`} label="📲 Installer sur cet appareil" what="le tableau de bord"/>
                       <button className="btn-secondary" style={{color:"#DC2626"}} onClick={()=>{ ["access","refresh","user"].forEach(k=>localStorage.removeItem(k)); window.location.href="/login"; }}>Se déconnecter</button>
                     </div>
                   </div>
@@ -1775,5 +1785,8 @@ const CSS = `
     .kpi-row{grid-template-columns:1fr;}
     .menu-grid{grid-template-columns:1fr;}
   }
+  ${INSTALL_CSS}
+  .ib-dash:not(:empty){margin-bottom:16px;}
+  .ib-dash .ib-banner{border-radius:var(--radius);}
   ${TOUCH_CSS}
 `;

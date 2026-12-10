@@ -73,6 +73,7 @@ icônes, coordonnées et réseaux, textes légaux avec modèles, lien et QR code
 | GET | `/api/v1/branding/instance/` | Éditeur (administration) | Fiche technique : licencié, domaine, version (commit Render), démarrage, services (base, Redis, Cloudinary, SMTP, VAPID), activité, journal technique récent. |
 | POST | `/api/v1/branding/instance/test-email/` | Éditeur (administration) | E-mail de test envoyé tout de suite ; répond `ok`, `cause` et `remedy` (port bloqué, identifiants refusés, expéditeur non validé). Corps facultatif `{"to"}`. 20 essais par heure |
 | GET | `/manifest.webmanifest` | Public (frontend) | Manifest généré depuis la marque (nom, nom court, icônes, raccourcis « Commander » et « Mes commandes »), revalidé toutes les 60 s. |
+| GET | `/pro.webmanifest` | Public (frontend) | Manifest de l'application du restaurateur, relié aux pages `/dashboard` : identifiant et démarrage `/dashboard`, nom « <application> · Gestion », raccourcis Commandes, Carte, Ventes |
 
 ## Frontend
 

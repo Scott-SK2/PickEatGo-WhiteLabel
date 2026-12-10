@@ -242,7 +242,7 @@ export function InstallHelp({ appName, platform, onClose, what = "l'application"
     <div className="ih-overlay" onClick={onClose}>
       <div className="ih-box" role="dialog" aria-label="Installer l'application" onClick={(e) => e.stopPropagation()}>
         <p className="ih-title">📲 Installer {appName}</p>
-        <p className="ih-sub">Ajoutez {what} à votre écran d'accueil : elle s'ouvre ensuite comme une application, en plein écran.</p>
+        <p className="ih-sub">Ajoutez {what} à votre écran d'accueil pour l'ouvrir ensuite d'un geste, en plein écran, comme une application.</p>
         <ol className="ih-steps">{steps.map((t, i) => <li key={i}>{t}</li>)}</ol>
         <button className="ih-close" onClick={onClose}>J'ai compris</button>
       </div>
@@ -263,30 +263,37 @@ export function InstallButton({ appName, className = "", label = "📲 Installer
 }
 
 /** Bannière « Ajouter à l'écran d'accueil » (accueil et écran de suivi) : masquée si déjà installée ou refusée. */
-export function InstallBanner({ appName }) {
+export function InstallBanner({ appName, title, sub = "Retrouvez l'application en un geste et recevez les notifications de commande.", what, storageKey = INSTALL_KEY }) {
   const { canPrompt, installed, platform, ready, install } = useInstall();
   const [dismissed, setDismissed] = useState(true);
   const [help, setHelp] = useState(false);
-  useEffect(() => { try { setDismissed(!!localStorage.getItem(INSTALL_KEY)); } catch { setDismissed(false); } }, []);
+  useEffect(() => { try { setDismissed(!!localStorage.getItem(storageKey)); } catch { setDismissed(false); } }, []);
   if (!ready || installed || dismissed) return null;
-  const dismiss = () => { setDismissed(true); try { localStorage.setItem(INSTALL_KEY, "1"); } catch {} };
+  const dismiss = () => { setDismissed(true); try { localStorage.setItem(storageKey, "1"); } catch {} };
   const onInstall = async () => { if (canPrompt && await install()) dismiss(); else setHelp(true); };
   return (
     <div className="ib-banner" role="note">
       <span className="ib-icon">📲</span>
       <div style={{ flex: 1 }}>
-        <p className="ib-title">Installer {appName}</p>
-        <p className="ib-sub">Retrouvez l'application en un geste et recevez les notifications de commande.</p>
+        <p className="ib-title">{title || `Installer ${appName}`}</p>
+        <p className="ib-sub">{sub}</p>
       </div>
       <button className="ib-btn" onClick={onInstall}>{canPrompt ? "Installer" : "Comment ?"}</button>
       <button className="ib-close" aria-label="Fermer" onClick={dismiss}>✕</button>
-      {help && <InstallHelp appName={appName} platform={platform} onClose={() => setHelp(false)} />}
+      {help && <InstallHelp appName={appName} platform={platform} what={what} onClose={() => setHelp(false)} />}
     </div>
   );
 }
 
 /** Styles de la fenêtre « comment installer » : partagés avec le tableau de bord. */
 export const INSTALL_CSS = `
+  .ib-banner{display:flex;align-items:center;gap:12px;width:100%;background:#fff;border:1.5px solid #FED7AA;border-radius:16px;padding:14px 16px;box-shadow:var(--shadow);}
+  .ib-banner>div{min-width:0;}
+  @media(pointer:coarse){.ib-close{min-width:36px;min-height:36px;}}
+  @media(max-width:400px){.ib-banner{flex-wrap:wrap;gap:8px 10px;padding:12px;}.ib-close{order:2;}.ib-btn{order:3;flex:1 1 100%;min-height:40px;}}
+  .ib-icon{font-size:26px;} .ib-title{font-size:14px;font-weight:700;color:var(--text);} .ib-sub{font-size:12px;color:var(--text-soft);margin-top:2px;line-height:1.4;}
+  .ib-btn{background:var(--primary);color:#fff;border:none;border-radius:10px;padding:10px 14px;font-weight:700;font-size:13px;cursor:pointer;font-family:inherit;white-space:nowrap;}
+  .ib-close{background:none;border:none;color:#94A3B8;cursor:pointer;font-size:16px;padding:6px;}
   .ih-overlay{position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:400;display:flex;align-items:flex-end;justify-content:center;padding:0;}
   .ih-box{background:#fff;color:var(--text);width:100%;max-width:440px;border-radius:22px 22px 0 0;padding:22px 20px calc(20px + env(safe-area-inset-bottom));text-align:left;box-shadow:0 -8px 32px rgba(0,0,0,.2);}
   .ih-title{font-family:'Sora',sans-serif;font-size:18px;font-weight:800;color:var(--text);margin-bottom:6px;}
@@ -355,13 +362,6 @@ export const SINGLE_CSS = `
   .lg-title{font-family:'Sora',sans-serif;font-size:15px;font-weight:700;margin-bottom:10px;}
   .lg-p{font-size:14px;line-height:1.7;color:var(--text);margin-bottom:10px;white-space:pre-line;} .lg-muted{color:#94A3B8;font-style:italic;}
   .lg-dl{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:14px;} .lg-dl dt{color:var(--text-soft);font-weight:600;} .lg-dl dd{margin:0;}
-  .ib-banner{display:flex;align-items:center;gap:12px;width:100%;background:#fff;border:1.5px solid #FED7AA;border-radius:16px;padding:14px 16px;box-shadow:var(--shadow);}
-  .ib-banner>div{min-width:0;}
-  @media(pointer:coarse){.ib-close{min-width:36px;min-height:36px;}}
-  @media(max-width:400px){.ib-banner{flex-wrap:wrap;gap:8px 10px;padding:12px;}.ib-close{order:2;}.ib-btn{order:3;flex:1 1 100%;min-height:40px;}}
-  .ib-icon{font-size:26px;} .ib-title{font-size:14px;font-weight:700;color:var(--text);} .ib-sub{font-size:12px;color:var(--text-soft);margin-top:2px;line-height:1.4;}
-  .ib-btn{background:var(--primary);color:#fff;border:none;border-radius:10px;padding:10px 14px;font-weight:700;font-size:13px;cursor:pointer;font-family:inherit;white-space:nowrap;}
-  .ib-close{background:none;border:none;color:#94A3B8;cursor:pointer;font-size:16px;padding:6px;}
   .nav-brand-name{font-family:'Sora',sans-serif;font-size:16px;font-weight:800;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:160px;}
   .nav-brand-logo{width:34px;height:34px;border-radius:10px;object-fit:cover;flex-shrink:0;}
   .nav-links{display:flex;gap:4px;flex:1;min-width:0;}
