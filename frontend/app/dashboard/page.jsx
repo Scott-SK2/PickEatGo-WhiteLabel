@@ -896,12 +896,12 @@ export default function RestaurantDashboard() {
         <div className="sb-footer">
           {sidebarOpen&&<div className="sb-resto"><div className="sb-av">{user.first_name?.[0]||"R"}</div><div><p className="sb-admin-name">{user.first_name} {user.last_name}</p><p className="sb-admin-role">Propriétaire</p></div></div>}
           <button className="sb-item sb-client" style={{marginTop:4}} title="Voir le site tel que vos clients le voient" onClick={()=>{try{sessionStorage.setItem("pickeatgo_view_client","1");}catch{};window.location.href="/";}}>
-            <span className="sb-icon"><Ic n="home" s={17} c="#64748B"/></span>
-            {sidebarOpen&&<span className="sb-label" style={{color:"#64748B"}}>Voir le site client</span>}
+            <span className="sb-icon"><Ic n="home" s={18} c="#94A3B8"/></span>
+            {sidebarOpen&&<span className="sb-label">Voir le site client</span>}
           </button>
-          <button className="sb-item" style={{marginTop:4}} onClick={()=>{ ["access","refresh","user"].forEach(k=>localStorage.removeItem(k)); window.location.href="/login"; }}>
-            <span className="sb-icon"><Ic n="logout" s={17} c="#64748B"/></span>
-            {sidebarOpen&&<span className="sb-label" style={{color:"#64748B"}}>Déconnexion</span>}
+          <button className="sb-item sb-logout" style={{marginTop:4}} aria-label="Déconnexion" onClick={()=>{ if(!window.confirm("Se déconnecter du tableau de bord ?")) return; ["access","refresh","user"].forEach(k=>localStorage.removeItem(k)); window.location.href="/login"; }}>
+            <span className="sb-icon"><Ic n="logout" s={18} c="#94A3B8"/></span>
+            {sidebarOpen&&<span className="sb-label">Déconnexion</span>}
           </button>
         </div>
       </aside>
@@ -1724,8 +1724,9 @@ const CSS = `
     .sb-nav{flex-direction:row;flex:1;padding:0;gap:0;justify-content:space-around;}
     .sb-footer{padding:0;border:0;display:flex;align-items:stretch;}
     .sb-item,.sb-footer .sb-item{flex-direction:column;justify-content:center;gap:4px;padding:8px 2px 7px;border-radius:0;width:auto;min-width:0;flex:1;margin:0!important;}
-    .sb-footer .sb-item{flex:0 0 46px;}
-    .sb-footer .sb-label{display:none;}
+    /* Déconnexion : un bouton comme les autres dans la barre du bas (icône claire et libellé), pas une petite icône
+       grise collée au bord de l'écran. Sa largeur suit son libellé ; sans libellé (téléphone), 46px. */
+    .sb-footer .sb-item{flex:0 0 auto;min-width:46px;padding-left:8px;padding-right:8px;}
     .sb-item.active{background:none;box-shadow:inset 0 3px 0 var(--primary);}
     .sb-icon{width:auto;}
     .sb-label{font-size:10px;font-weight:600;max-width:100%;overflow:hidden;text-overflow:ellipsis;}
@@ -1774,12 +1775,12 @@ const CSS = `
     .staff-btn{flex:1 1 auto;justify-content:center;margin-top:0;padding:9px 12px;}
     .menu-add-btn{width:100%;justify-content:center;padding:12px 16px;}
   }
-  @media(max-width:480px){
+  @media(max-width:600px){               /* neuf boutons : sous 600px les libellés seraient tronqués, on garde les icônes */
     .sb-label{display:none;}
     .sb-item,.sb-footer .sb-item{padding:11px 2px;}
   }
   @media(max-width:360px){
-    .sb-footer .sb-item{flex:0 0 34px;}       /* 9 icônes sur 320px : la déconnexion ne prend pas plus que les autres */
+    .sb-footer .sb-item{flex:0 0 34px;min-width:0;padding-left:2px;padding-right:2px;}       /* 9 icônes sur 320px : la déconnexion ne prend pas plus que les autres */
   }
   @media(max-width:340px){
     .kpi-row{grid-template-columns:1fr;}

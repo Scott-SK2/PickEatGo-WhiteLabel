@@ -283,9 +283,9 @@ export default function AdminDashboard() {
             <div className="sb-av">{user.first_name?.[0]||"A"}</div>
             {sidebarOpen&&<div><p className="sb-admin-name">{user.first_name} {user.last_name}</p><p className="sb-admin-role">{single?`Éditeur · ${brandCtx.platformName}`:"Super administrateur"}</p></div>}
           </div>
-          <button className="sb-item" style={{marginTop:4}} onClick={()=>{logout();window.location.href="/login";}}>
-            <span className="sb-icon"><Ic n="logout" s={17} c="#64748B"/></span>
-            {sidebarOpen&&<span className="sb-label" style={{color:"#64748B"}}>Déconnexion</span>}
+          <button className="sb-item sb-logout" style={{marginTop:4}} aria-label="Déconnexion" onClick={()=>{if(!window.confirm("Se déconnecter de la console ?"))return;logout();window.location.href="/login";}}>
+            <span className="sb-icon"><Ic n="logout" s={18} c="#94A3B8"/></span>
+            {sidebarOpen&&<span className="sb-label">Déconnexion</span>}
           </button>
         </div>
       </aside>
@@ -1034,8 +1034,9 @@ const CSS = `
     .sb-nav{flex-direction:row;flex:1;padding:0;gap:0;justify-content:space-around;}
     .sb-footer{padding:0;border:0;display:flex;align-items:stretch;}
     .sb-item,.sb-footer .sb-item{flex-direction:column;justify-content:center;gap:4px;padding:8px 2px 7px;border-radius:0;width:auto;min-width:0;flex:1;margin:0!important;}
-    .sb-footer .sb-item{flex:0 0 44px;}
-    .sb-footer .sb-label{display:none;}
+    /* Déconnexion : un bouton comme les autres dans la barre du bas (icône claire et libellé), pas une petite icône
+       grise collée au bord de l'écran. Sa largeur suit son libellé ; sans libellé (téléphone), 46px. */
+    .sb-footer .sb-item{flex:0 0 auto;min-width:46px;padding-left:8px;padding-right:8px;}
     .sb-item.active{background:none;box-shadow:inset 0 3px 0 var(--primary);}
     .sb-icon{width:auto;}
     .sb-label{font-size:9px;font-weight:600;max-width:100%;overflow:hidden;text-overflow:ellipsis;}
