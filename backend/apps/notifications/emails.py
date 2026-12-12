@@ -92,3 +92,26 @@ def password_reset(user, link):
             f"Cliquez sur ce lien (valable quelques heures) :\n\n{link}\n\n"
             f"Si vous n'êtes pas à l'origine de cette demande, ignorez simplement cet e-mail.\n\n{brand['signature']}")
     _send(brand_subject("Réinitialisation de votre mot de passe", brand), body, user.email, sync=True, from_email=brand["from_email"])
+
+
+def bank_reminder(connection, kind, expires_at=None):
+    """Rappel au titulaire : accord bancaire bientôt expiré (« expiring ») ou connexion à refaire (« reconnect »)."""
+    restaurant = connection.restaurant
+    owner = restaurant.owner
+    if not owner or not owner.email:
+        return
+    brand = brand_context(restaurant)
+    link = f"{settings.FRONTEND_URL.rstrip('/')}/dashboard#sales"
+    if kind == "expiring":
+        when = f" le {expires_at:%d/%m/%Y}" if expires_at else " dans quelques jours"
+        title = "Votre banque va redemander votre accord"
+        text = (f"L'accord que vous avez donné à votre banque pour partager vos mouvements arrive à échéance{when}. "
+                "Les banques demandent de le renouveler régulièrement.\n\n"
+                "Pour ne pas interrompre l'import, ouvrez la rubrique Banque et renouvelez l'accord :")
+    else:
+        title = "La connexion à votre banque doit être refaite"
+        text = ("L'application ne peut plus lire vos mouvements bancaires : l'autorisation a expiré ou a été retirée. "
+                "Vos mouvements déjà importés restent consultables.\n\nPour reprendre l'import, reconnectez votre banque :")
+    body = f"Bonjour {owner.first_name},\n\n{text}\n\n{link}\n\n{brand['signature']}"
+    _send(brand_subject(title, brand), body, owner.email, sync=True, from_email=brand["from_email"])
+

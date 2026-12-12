@@ -19,6 +19,7 @@ urlpatterns = [
     path("api/v1/menus/",         include("apps.menus.urls")),
     path("api/v1/orders/",        include("apps.orders.urls")),
     path("api/v1/notifications/", include("apps.notifications.urls")),
+    path("api/v1/banking/",       include("apps.banking.urls")),          # connexion bancaire (Ponto Connect)
     path("api/v1/branding/",      include("apps.tenant.urls")),       # marque blanche : mode, restaurant lié, marque
 
     path("api/schema/", SpectacularAPIView.as_view(), name="schema"),

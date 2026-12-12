@@ -151,6 +151,12 @@ Champs en lecture d'un plat : `image_url`, `image_urls`, `photos`, `is_out_of_st
 | GET / POST / DELETE | `push/subscription/` | C | État de l'abonnement de cet appareil (`?endpoint=`), enregistrement (`PushSubscription.toJSON()`), suppression. |
 | POST | `push/test/` | C | Envoie une notification de test à l'utilisateur. |
 
+## Banque (`banking/`)
+
+Réservé au titulaire du restaurant (le compte admin est refusé). Routes et paramètres :
+[15 · Connexion bancaire](15-connexion-bancaire.md#api). `GET banking/` rend l'état (`available`, `connected`,
+`connection`) ; `connect/`, `callback/`, `sync/`, `reauthorize/`, `transactions/`, `statement/`, `disconnect/`.
+
 ## WebSocket
 
 - URL : `wss://<api>/ws/orders/`.
