@@ -6,12 +6,13 @@ import { useRef, useState, useEffect, useCallback } from "react";
 import { useAuth } from "../../lib/AuthContext";
 import { printTicket, previewTicket, getPrintPrefs, setPrintPrefs } from "../../lib/ticket";
 import PushToggle from "../PushToggle";
+import { SalesWithBank, BANK_CSS } from "./bank";
 import { InstallButton, InstallBanner, INSTALL_CSS } from "../single";
 import { registerServiceWorker } from "../../lib/push";
 import Lightbox from "../Lightbox";
 import { openState, localNow } from "../../lib/hours";
 import { API, get, post, patch, put, del, upload, money, todayISO, Ic, STATUS_CONFIG, TYPE_LABELS, PAYMENT_LABELS, UNIT_LABELS, nextStep, payStep, statusLabel } from "./shared";
-import { SalesPage, StockPage, CustomersPage, CounterSaleModal, NotificationsPanel, ActivityChart, PaymentChooser, AccountingCard } from "./management";
+import { StockPage, CustomersPage, CounterSaleModal, NotificationsPanel, ActivityChart, PaymentChooser, AccountingCard } from "./management";
 import MyAppCard from "./myapp";
 import { useBrand } from "../../lib/BrandContext";
 
@@ -590,7 +591,7 @@ export default function RestaurantDashboard() {
   const [refreshKey,setRefreshKey]     = useState(0);
 
   const toastTimer = useRef(null);
-  const showToast = useCallback((msg,type="success") => { setToast({msg,type}); clearTimeout(toastTimer.current); toastTimer.current=setTimeout(()=>setToast(null),3000); },[]);
+  const showToast = useCallback((msg,type="success") => { setToast({msg,type}); clearTimeout(toastTimer.current); toastTimer.current=setTimeout(()=>setToast(null),Math.min(9000,Math.max(3000,String(msg||"").length*65))); },[]);   // un message long reste lisible plus longtemps
 
   // Maintien en éveil du serveur tant que le tableau de bord est ouvert (évite un redémarrage lent à la première action)
   useEffect(()=>{const ping=()=>fetch(`${API}/health/`,{cache:"no-store"}).catch(()=>{});const t=setInterval(ping,8*60*1000);return()=>clearInterval(t);},[]);
@@ -1110,7 +1111,7 @@ export default function RestaurantDashboard() {
           )}
 
           {/* VENTES & CLÔTURE */}
-          {page==="sales"&&<SalesPage restaurant={restaurant} showToast={showToast} refreshKey={refreshKey}/>}
+          {page==="sales"&&<SalesWithBank restaurant={restaurant} showToast={showToast} refreshKey={refreshKey}/>}
 
           {/* CLIENTS */}
           {page==="customers"&&<CustomersPage restaurant={restaurant} showToast={showToast} refreshKey={refreshKey}/>}
@@ -1787,6 +1788,7 @@ const CSS = `
     .menu-grid{grid-template-columns:1fr;}
   }
   ${INSTALL_CSS}
+  ${BANK_CSS}
   .ib-dash:not(:empty){margin-bottom:16px;}
   .ib-dash .ib-banner{border-radius:var(--radius);}
   ${TOUCH_CSS}

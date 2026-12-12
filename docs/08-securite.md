@@ -49,6 +49,9 @@ Règles d'application côté serveur :
 - Le jeton de réinitialisation est retiré de l'URL du navigateur après lecture.
 - La déconnexion n'efface que la session ; les préférences de l'appareil (impression,
   panier) sont conservées.
+- Données bancaires (optionnel, [document 15](15-connexion-bancaire.md)) : accès en lecture seule par Ponto,
+  réservé au titulaire du restaurant ; jetons chiffrés en base ; échanges avec Ponto par certificat client ;
+  données effacées à la déconnexion ; actualisation manuelle limitée à 20 par heure.
 
 ## Protection contre les abus
 

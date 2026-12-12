@@ -42,6 +42,7 @@ INSTALLED_APPS = [
     "apps.menus",
     "apps.orders",
     "apps.notifications",
+    "apps.banking",         # connexion bancaire du restaurateur (Ponto Connect)
     "apps.tenant",          # édition Marque Blanche : mode mono-restaurant, marque de l'application
 ]
 
@@ -100,7 +101,7 @@ REST_FRAMEWORK = {
     # mobile partagent ce compteur, et l'application recharge les horaires toute seule : 100/heure bloquait à l'heure de
     # pointe. auth : connexion, inscription et nouveau mot de passe gardent leur propre plafond de 100/heure, pour que
     # le relèvement de la limite générale ne facilite pas les essais de mots de passe.
-    "DEFAULT_THROTTLE_RATES": {"anon": "600/hour", "user": "1000/hour", "auth": "100/hour", "password_reset": "5/hour", "pin_unlock": "30/min", "email_test": "20/hour"},
+    "DEFAULT_THROTTLE_RATES": {"anon": "600/hour", "user": "1000/hour", "auth": "100/hour", "password_reset": "5/hour", "pin_unlock": "30/min", "email_test": "20/hour", "bank_sync": "20/hour"},
 }
 
 SIMPLE_JWT = {
@@ -200,6 +201,21 @@ DEFAULT_FROM_EMAIL  = env("DEFAULT_FROM_EMAIL", default="PickEatGo <no-reply@pic
 # URL publique du frontend (liens dans les e-mails : réinitialisation de mot de passe…)
 FRONTEND_URL = env("FRONTEND_URL", default=(CORS_ALLOWED_ORIGINS[0] if CORS_ALLOWED_ORIGINS else "http://localhost:3000"))
 EMAIL_SYNC   = env.bool("EMAIL_SYNC", default=False)   # True : envoi immédiat (tests)
+
+# ── Connexion bancaire (Ponto Connect, Isabel API Hub) ───────────────────────
+# Sans ces réglages, la rubrique « Banque » n'apparaît pas. Le certificat détermine l'environnement (bac à sable
+# ou réel) ; PONTO_ENV choisit la page d'autorisation correspondante. Voir docs/15-connexion-bancaire.md.
+PONTO_CLIENT_ID      = env("PONTO_CLIENT_ID", default="")
+PONTO_CLIENT_SECRET  = env("PONTO_CLIENT_SECRET", default="")
+PONTO_CERT_PATH      = env("PONTO_CERT_PATH", default="")        # certificat client (PEM), ex. /etc/secrets/ponto_certificate.pem
+PONTO_KEY_PATH       = env("PONTO_KEY_PATH", default="")         # clé privée (PEM), ex. /etc/secrets/ponto_private_key.pem
+PONTO_KEY_PASSPHRASE = env("PONTO_KEY_PASSPHRASE", default="")   # phrase secrète de la clé privée
+PONTO_ENV            = env("PONTO_ENV", default="sandbox").strip().lower()      # sandbox | live
+PONTO_REDIRECT_URI   = env("PONTO_REDIRECT_URI", default="")     # défaut : <FRONTEND_URL>/dashboard/banque
+PONTO_API_URL        = env("PONTO_API_URL", default="https://api.ibanity.com")
+PONTO_AUTH_URL       = env("PONTO_AUTH_URL", default="")         # défaut selon PONTO_ENV
+PONTO_CA_BUNDLE      = env("PONTO_CA_BUNDLE", default="")        # tests uniquement
+BANK_TOKEN_KEY       = env("BANK_TOKEN_KEY", default="")         # clé de chiffrement des jetons bancaires (défaut : dérivée de SECRET_KEY)
 
 # ── Notifications push (Web Push / VAPID) ─────────────────────────────────────
 # Clés générées par `python manage.py generate_vapid_keys`. Sans clés, le push est désactivé.

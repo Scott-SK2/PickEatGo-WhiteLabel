@@ -36,6 +36,15 @@ from .serializers import BrandingSerializer, BrandingIconsSerializer
 
 log = logging.getLogger(__name__)
 
+
+def bank_service_state():
+    """État de la connexion bancaire pour la fiche d'instance : noms des réglages manquants, jamais leurs valeurs."""
+    from apps.banking import ponto
+    from apps.banking.models import BankConnection
+    missing = ponto.missing_settings()
+    return {"configured": not missing, "environment": ponto.config()["env"], "missing": missing,
+            "redirect_uri": ponto.config()["redirect_uri"], "connections": BankConnection.objects.count()}
+
 STARTED_AT = datetime.now(dt_timezone.utc)
 CACHE_SECONDS = 60
 
@@ -271,6 +280,7 @@ class InstanceInfoView(APIView):
                 "smtp": bool(getattr(settings, "EMAIL_HOST", "")),
                 "email_from": getattr(settings, "DEFAULT_FROM_EMAIL", ""),
                 "email": email_config(),          # serveur, port, chiffrement — aucun secret
+                "bank": bank_service_state(),     # connexion bancaire Ponto : activée ? réglages manquants ?
                 "push": bool(getattr(settings, "VAPID_PUBLIC_KEY", "") and getattr(settings, "VAPID_PRIVATE_KEY", "")),
                 "push_contact": getattr(settings, "VAPID_ADMIN_EMAIL", ""),
             },

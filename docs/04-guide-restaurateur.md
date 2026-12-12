@@ -132,6 +132,11 @@ Un **bilan hebdomadaire** par e-mail (chiffre d'affaires, ventes, panier moyen c
 la semaine précédente, meilleurs produits, alertes, avis sans réponse) est disponible en
 tâche planifiée.
 
+**Onglet « Banque »** (si la connexion bancaire est activée sur votre application ; réservé au titulaire) :
+reliez votre compte bancaire professionnel par Ponto, en lecture seule, pour voir soldes et mouvements à
+côté de vos ventes et exporter un relevé PDF. Vous donnez votre accord chez votre banque ; vos codes ne passent
+pas par l'application, qui ne peut faire aucun paiement. Détail : [15 · Connexion bancaire](15-connexion-bancaire.md).
+
 ## Clients et avis
 
 - **Ma clientèle** : clients ayant commandé, nombre de commandes, total dépensé, panier

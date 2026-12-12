@@ -24,6 +24,8 @@ valide les restaurants et gère les contrats. L'**édition Marque Blanche** livr
 | [11 · Édition Marque Blanche](11-marque-blanche.md) | Technique | Mode mono-restaurant (`APP_MODE=single`), variables d'instance, règles, modèle Branding, API `/branding/`, frontend |
 | [12 · Créer une instance](12-creer-une-instance.md) | Éditeur | Procédure Render + Vercel, `bootstrap_tenant`, outillage `tools/create_instance.py`, pré-production, versions, fin de contrat |
 | [13 · Mon application](13-guide-mon-application.md) | Restaurateurs licenciés | Identité, icônes, coordonnées et réseaux, textes légaux, lien et QR code, état de publication |
+| [14 · Comptabilité](14-comptabilite.md) | Restaurateurs, éditeur | TVA, rapport comptable PDF, envoi mensuel au comptable |
+| [15 · Connexion bancaire](15-connexion-bancaire.md) | Restaurateurs, éditeur | Relier le compte bancaire par Ponto : mise en place, bac à sable, passage en réel, sécurité, API |
 | [Modèles légaux](modeles-legaux.md) | Restaurateurs licenciés | Mentions légales, conditions de commande et politique de confidentialité à compléter |
 
 Conventions : les chemins sont donnés depuis la racine du dépôt ; les routes API sont

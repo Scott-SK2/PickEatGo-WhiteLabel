@@ -122,3 +122,18 @@ pip install -r requirements.txt && python manage.py monthly_accounting
 ```
 Planification `0 6 1 * *`. Nécessite la configuration SMTP. Pour renvoyer un mois précis :
 `python manage.py monthly_accounting --month 2026-10` ; `--dry-run` affiche sans envoyer.
+
+## 3 quater. Connexion bancaire Ponto (optionnel)
+
+Permet au restaurateur de relier son compte bancaire professionnel (lecture seule). Procédure complète :
+`docs/15-connexion-bancaire.md`. En résumé, sur le service web :
+
+- **Secret Files** : `ponto_certificate.pem` et `ponto_private_key.pem` (téléchargés du portail développeur d'Isabel).
+- **Variables** : `PONTO_CLIENT_ID`, `PONTO_CLIENT_SECRET`, `PONTO_CERT_PATH=/etc/secrets/ponto_certificate.pem`,
+  `PONTO_KEY_PATH=/etc/secrets/ponto_private_key.pem`, `PONTO_KEY_PASSPHRASE`, `PONTO_ENV=sandbox` (ou `live`),
+  et de préférence `BANK_TOKEN_KEY` (longue chaîne aléatoire, à ne plus changer ensuite).
+- **Adresse de retour** à déclarer dans le portail : `https://<domaine de l'instance>/dashboard/banque`.
+- **Import quotidien** : enchaîner `python manage.py bank_sync` à un Cron Job quotidien existant
+  (`… python manage.py stock_digest ; python manage.py bank_sync`), avec les mêmes variables et Secret Files.
+
+Sans ces réglages, rien ne change : l'onglet « Banque » n'apparaît pas.

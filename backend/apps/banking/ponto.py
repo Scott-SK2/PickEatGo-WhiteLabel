@@ -1,0 +1,223 @@
+"""
+banking/ponto.py — client de l'API Ponto Connect (Isabel API Hub).
+
+Documentation : https://documentation.isabel.eu/ponto-connect/2/
+  - Transport : TLS avec authentification mutuelle (certificat client généré dans le portail développeur).
+    Le certificat détermine l'environnement : bac à sable ou réel. Même adresse d'API dans les deux cas.
+  - Autorisation : OAuth2 « authorization code » avec PKCE ; jeton d'accès valable 30 min, jeton de
+    rafraîchissement à usage unique (un nouveau est rendu à chaque échange), expiré après 90 jours sans usage.
+  - Réponses au format JSON:API, pagination par curseur (links.next).
+  - Signature HTTP des requêtes : non implémentée ici. Elle n'est pas exigée dans le bac à sable. En réel, la page
+    « Security » la demande pour les applications en production, et la page « Go Live » de Ponto Connect ne réclame
+    un certificat de signature que pour créer des paiements (ce que cette application ne fait pas) : à confirmer
+    avec Isabel lors de l'activation, voir docs/15-connexion-bancaire.md.
+
+Ce module ne connaît ni la base ni les restaurants : il parle à Ponto et lève PontoError.
+"""
+import base64
+import hashlib
+import ssl
+from urllib.parse import urlencode
+
+import requests
+from django.conf import settings
+from requests.adapters import HTTPAdapter
+
+TIMEOUT = 20
+PAGE_LIMIT = 100
+SCOPE = "ai offline_access name"      # ai : lecture des comptes ; offline_access : jeton de rafraîchissement ; name : nom de l'organisation
+AUTH_URLS = {
+    "sandbox": "https://sandbox-authorization.myponto.com/oauth2/auth",
+    "live": "https://authorization.myponto.com/oauth2/auth",
+}
+
+
+class PontoError(Exception):
+    """Erreur renvoyée par Ponto ou échec de connexion. `invalid_grant` : l'autorisation n'est plus valable."""
+
+    def __init__(self, message, status=None, code=""):
+        super().__init__(message)
+        self.status = status
+        self.code = code
+
+    @property
+    def invalid_grant(self):
+        return self.code in ("invalid_grant", "invalid_token") or self.status == 401
+
+
+def config():
+    """Réglages lus dans l'environnement — aucun secret n'est exposé par cette fonction en dehors du module."""
+    api_url = (getattr(settings, "PONTO_API_URL", "") or "https://api.ibanity.com").rstrip("/")
+    env = (getattr(settings, "PONTO_ENV", "") or "sandbox").lower()
+    return {
+        "client_id": getattr(settings, "PONTO_CLIENT_ID", "") or "",
+        "client_secret": getattr(settings, "PONTO_CLIENT_SECRET", "") or "",
+        "cert_path": getattr(settings, "PONTO_CERT_PATH", "") or "",
+        "key_path": getattr(settings, "PONTO_KEY_PATH", "") or "",
+        "key_passphrase": getattr(settings, "PONTO_KEY_PASSPHRASE", "") or "",
+        "ca_bundle": getattr(settings, "PONTO_CA_BUNDLE", "") or "",
+        "api_url": api_url,
+        "auth_url": getattr(settings, "PONTO_AUTH_URL", "") or AUTH_URLS.get(env, AUTH_URLS["sandbox"]),
+        "env": env if env in AUTH_URLS else "sandbox",
+        "redirect_uri": getattr(settings, "PONTO_REDIRECT_URI", "") or f"{settings.FRONTEND_URL.rstrip('/')}/dashboard/banque",
+    }
+
+
+def missing_settings():
+    """Noms des réglages manquants pour que la connexion bancaire fonctionne ([] : prête)."""
+    import os
+    c = config()
+    missing = [name for name, key in (("PONTO_CLIENT_ID", "client_id"), ("PONTO_CLIENT_SECRET", "client_secret")) if not c[key]]
+    plain_http = c["api_url"].startswith("http://")          # faux serveur Ponto des tests, en DEBUG seulement
+    if plain_http and not settings.DEBUG:
+        missing.append("PONTO_API_URL (https obligatoire)")
+    if not plain_http:
+        for name, key in (("PONTO_CERT_PATH", "cert_path"), ("PONTO_KEY_PATH", "key_path")):
+            if not c[key]:
+                missing.append(name)
+            elif not os.path.isfile(c[key]):
+                missing.append(f"{name} (fichier introuvable)")
+    return missing
+
+
+def is_configured():
+    return not missing_settings()
+
+
+class _ClientCertAdapter(HTTPAdapter):
+    """Certificat client avec clé privée protégée par une phrase secrète (requests ne sait pas la transmettre seul)."""
+
+    def __init__(self, cert_path, key_path, passphrase, ca_bundle=""):
+        self._context = ssl.create_default_context(cafile=ca_bundle or None)
+        self._context.load_cert_chain(cert_path, key_path, password=passphrase or None)
+        super().__init__()
+
+    def init_poolmanager(self, *args, **kwargs):
+        kwargs["ssl_context"] = self._context
+        return super().init_poolmanager(*args, **kwargs)
+
+    def proxy_manager_for(self, *args, **kwargs):
+        kwargs["ssl_context"] = self._context
+        return super().proxy_manager_for(*args, **kwargs)
+
+
+def pkce_challenge(verifier):
+    return base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+
+
+class PontoClient:
+    def __init__(self, session=None):
+        self.cfg = config()
+        self.session = session or self._build_session()
+
+    def _build_session(self):
+        s = requests.Session()
+        c = self.cfg
+        if c["api_url"].startswith("https://"):
+            try:
+                s.mount(c["api_url"], _ClientCertAdapter(c["cert_path"], c["key_path"], c["key_passphrase"], c["ca_bundle"]))
+            except (OSError, ssl.SSLError) as exc:
+                raise PontoError(f"Certificat Ponto illisible : {type(exc).__name__} (chemins ou phrase secrète à vérifier).", code="certificate")
+        return s
+
+    # ── transport ──
+    def _request(self, method, path_or_url, *, token=None, basic=False, form=None, json=None, params=None):
+        url = path_or_url if path_or_url.startswith("http") else f"{self.cfg['api_url']}{path_or_url}"
+        if not url.startswith(self.cfg["api_url"] + "/"):
+            raise PontoError("Adresse hors de l'API Ponto refusée.", code="bad_url")      # liens de pagination : jamais vers un autre hôte
+        headers = {"Accept": "application/vnd.api+json"}
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
+        if basic:
+            raw = f"{self.cfg['client_id']}:{self.cfg['client_secret']}".encode()
+            headers["Authorization"] = "Basic " + base64.b64encode(raw).decode()
+        if json is not None:
+            headers["Content-Type"] = "application/vnd.api+json"
+        try:
+            resp = self.session.request(method, url, headers=headers, data=form, json=json, params=params, timeout=TIMEOUT)
+        except requests.RequestException as exc:
+            raise PontoError(f"Ponto injoignable : {type(exc).__name__}.", code="network")
+        if resp.status_code >= 400:
+            code, detail = "", ""
+            try:
+                body = resp.json()
+                if isinstance(body, dict) and body.get("errors"):
+                    first = body["errors"][0]
+                    code, detail = str(first.get("code", "")), str(first.get("detail", ""))
+                elif isinstance(body, dict):
+                    code, detail = str(body.get("error", "")), str(body.get("error_description", ""))
+            except ValueError:
+                pass
+            raise PontoError(f"Ponto a répondu {resp.status_code}" + (f" ({code})" if code else "") + (f" : {detail[:160]}" if detail else ""),
+                             status=resp.status_code, code=code)
+        if not resp.content:
+            return {}
+        try:
+            return resp.json()
+        except ValueError:
+            raise PontoError("Réponse de Ponto illisible.", status=resp.status_code, code="bad_response")
+
+    def _pages(self, path, token, max_pages=50):
+        """Parcourt une liste paginée ; s'arrête quand l'appelant n'itère plus."""
+        url, params = path, {"page[limit]": PAGE_LIMIT}
+        for _ in range(max_pages):
+            body = self._request("GET", url, token=token, params=params)
+            yield body.get("data") or []
+            url, params = (body.get("links") or {}).get("next"), None
+            if not url:
+                return
+
+    # ── OAuth2 ──
+    def authorization_url(self, state, code_verifier, language="fr"):
+        query = {
+            "client_id": self.cfg["client_id"], "redirect_uri": self.cfg["redirect_uri"], "response_type": "code",
+            "scope": SCOPE, "state": state, "code_challenge": pkce_challenge(code_verifier),
+            "code_challenge_method": "S256", "language": language,
+        }
+        return f"{self.cfg['auth_url']}?{urlencode(query)}"
+
+    def exchange_code(self, code, code_verifier):
+        return self._request("POST", "/ponto-connect/oauth2/token", basic=True, form={
+            "grant_type": "authorization_code", "code": code, "client_id": self.cfg["client_id"],
+            "redirect_uri": self.cfg["redirect_uri"], "code_verifier": code_verifier,
+        })
+
+    def refresh(self, refresh_token):
+        return self._request("POST", "/ponto-connect/oauth2/token", basic=True, form={
+            "grant_type": "refresh_token", "refresh_token": refresh_token, "client_id": self.cfg["client_id"],
+        })
+
+    def client_token(self):
+        return self._request("POST", "/ponto-connect/oauth2/token", basic=True, form={"grant_type": "client_credentials"})["access_token"]
+
+    def revoke(self, refresh_token):
+        return self._request("POST", "/ponto-connect/oauth2/revoke", basic=True, form={"token": refresh_token})
+
+    def delete_integration(self, organization_id):
+        """Supprime l'intégration côté Ponto : c'est ce qui arrête la facturation des comptes liés."""
+        return self._request("DELETE", f"/ponto-connect/organizations/{organization_id}/integration", token=self.client_token())
+
+    # ── données ──
+    def userinfo(self, token):
+        return self._request("GET", "/ponto-connect/userinfo", token=token)
+
+    def accounts(self, token):
+        return [a for page in self._pages("/ponto-connect/accounts", token) for a in page]
+
+    def transaction_pages(self, token, account_id, max_pages=50):
+        return self._pages(f"/ponto-connect/accounts/{account_id}/transactions", token, max_pages=max_pages)
+
+    def financial_institution(self, token, institution_id):
+        return self._request("GET", f"/ponto-connect/financial-institutions/{institution_id}", token=token).get("data") or {}
+
+    def reauthorization_url(self, token, account_id):
+        """Adresse Ponto où le titulaire renouvelle l'accord de sa banque pour ce compte ; il revient ensuite sur redirect_uri."""
+        body = self._request("POST", f"/ponto-connect/accounts/{account_id}/reauthorization-requests", token=token, json={"data": {
+            "type": "reauthorizationRequest", "attributes": {"redirectUri": self.cfg["redirect_uri"]}}})
+        data = body.get("data") or body
+        return ((data.get("links") or {}).get("redirect")) or ""
+
+    def create_synchronization(self, token, account_id, subtype, customer_ip):
+        """Demande à Ponto de relire la banque maintenant (le restaurateur est devant l'écran : son adresse IP est exigée)."""
+        return self._request("POST", "/ponto-connect/synchronizations", token=token, json={"data": {"type": "synchronization", "attributes": {
+            "resourceType": "account", "resourceId": account_id, "subtype": subtype, "customerIpAddress": customer_ip}}})
