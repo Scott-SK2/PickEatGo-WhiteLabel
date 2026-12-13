@@ -433,6 +433,24 @@ class TestHttpClient:
         ponto_settings.PONTO_CLIENT_SECRET = "s"; ponto_settings.PONTO_API_URL = "http://127.0.0.1:9"; ponto_settings.DEBUG = False
         assert "PONTO_API_URL (https obligatoire)" in ponto.missing_settings()             # jamais de trafic bancaire en clair hors développement
 
+    def test_setup_hints_explain_a_missing_file(self, ponto_settings, settings, tmp_path):
+        assert ponto.setup_hints() == []
+        (tmp_path / "certificate.pem").write_text("x")
+        settings.PONTO_CERT_PATH = f" {tmp_path}/ponto_certificate.pem "                     # espace collé par mégarde : ignoré
+        hints = ponto.setup_hints()
+        assert f"PONTO_CERT_PATH vaut « {tmp_path}/ponto_certificate.pem »" in hints[0]
+        assert hints[1] == f"Fichiers présents dans {tmp_path} : certificate.pem, private_key.pem."          # le nom réel du fichier saute aux yeux
+        settings.PONTO_CERT_PATH = "/dossier/absent/cert.pem"
+        assert "n'existe pas sur le serveur" in ponto.setup_hints()[1]
+        settings.PONTO_CERT_PATH = str(tmp_path / "certificate.pem")
+        assert ponto.setup_hints() == [] and ponto.is_configured()
+
+    def test_setup_hints_never_echo_a_pasted_key(self, ponto_settings, settings):
+        settings.PONTO_KEY_PATH = "-----BEGIN ENCRYPTED PRIVATE KEY-----\nMIISECRET\n-----END ENCRYPTED PRIVATE KEY-----"
+        hints = ponto.setup_hints()
+        assert len(hints) == 1 and "contient le contenu du fichier" in hints[0] and "MIISECRET" not in " ".join(hints)
+        assert "MIISECRET" not in " ".join(ponto.missing_settings())
+
 
 def _make_cert(cn, issuer=None, issuer_key=None, ca=False):
     from cryptography import x509

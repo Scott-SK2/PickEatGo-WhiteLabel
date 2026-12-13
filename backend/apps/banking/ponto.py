@@ -50,10 +50,10 @@ def config():
     api_url = (getattr(settings, "PONTO_API_URL", "") or "https://api.ibanity.com").rstrip("/")
     env = (getattr(settings, "PONTO_ENV", "") or "sandbox").lower()
     return {
-        "client_id": getattr(settings, "PONTO_CLIENT_ID", "") or "",
-        "client_secret": getattr(settings, "PONTO_CLIENT_SECRET", "") or "",
-        "cert_path": getattr(settings, "PONTO_CERT_PATH", "") or "",
-        "key_path": getattr(settings, "PONTO_KEY_PATH", "") or "",
+        "client_id": (getattr(settings, "PONTO_CLIENT_ID", "") or "").strip(),
+        "client_secret": (getattr(settings, "PONTO_CLIENT_SECRET", "") or "").strip(),
+        "cert_path": (getattr(settings, "PONTO_CERT_PATH", "") or "").strip().strip("\"'"),      # espace ou guillemets collés par mégarde
+        "key_path": (getattr(settings, "PONTO_KEY_PATH", "") or "").strip().strip("\"'"),      # espace ou guillemets collés par mégarde
         "key_passphrase": getattr(settings, "PONTO_KEY_PASSPHRASE", "") or "",
         "ca_bundle": getattr(settings, "PONTO_CA_BUNDLE", "") or "",
         "api_url": api_url,
@@ -78,6 +78,37 @@ def missing_settings():
             elif not os.path.isfile(c[key]):
                 missing.append(f"{name} (fichier introuvable)")
     return missing
+
+
+def setup_hints():
+    """
+    Aide au réglage pour la fiche d'instance : pourquoi un fichier de certificat est introuvable.
+    N'expose que des chemins et des noms de fichiers, jamais un contenu.
+    """
+    import os
+    c, hints, folders = config(), [], []
+    if c["api_url"].startswith("http://"):
+        return hints
+    for name, key, example in (("PONTO_CERT_PATH", "cert_path", "ponto_certificate.pem"), ("PONTO_KEY_PATH", "key_path", "ponto_private_key.pem")):
+        value = c[key]
+        if not value or os.path.isfile(value):
+            continue
+        if "-----BEGIN" in value or "\n" in value or len(value) > 200:
+            hints.append(f"{name} contient le contenu du fichier. Elle doit contenir son chemin, par exemple /etc/secrets/{example} ; "
+                         "le contenu, lui, va dans un Secret File.")
+            continue
+        hints.append(f"{name} vaut « {value} » : aucun fichier à cet endroit.")
+        folder = os.path.dirname(value) or "."
+        if folder not in folders:
+            folders.append(folder)
+    for folder in folders:
+        try:
+            names = sorted(n for n in os.listdir(folder) if os.path.isfile(os.path.join(folder, n)))
+        except OSError:
+            hints.append(f"Le dossier {folder} n'existe pas sur le serveur : aucun Secret File n'est enregistré, ou le chemin est mal écrit.")
+            continue
+        hints.append(f"Fichiers présents dans {folder} : {', '.join(names[:12])}." if names else f"Le dossier {folder} est vide : aucun Secret File n'y est enregistré.")
+    return hints
 
 
 def is_configured():

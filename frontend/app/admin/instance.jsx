@@ -114,6 +114,11 @@ export default function InstanceCard({ info, error, compact = false, post = null
                 <span style={{ fontFamily: "ui-monospace, Menlo, monospace" }}>{services.bank.redirect_uri}</span>
               </p>
             )}
+            {services.bank && !compact && (services.bank.hints || []).length > 0 && (
+              <ul style={{ fontSize: 11, color: "#991B1B", lineHeight: 1.5, overflowWrap: "anywhere", margin: "0 0 0 16px" }}>
+                {services.bank.hints.map((h, i) => <li key={i}>{h}</li>)}
+              </ul>
+            )}
           </div>
         </div>
         <div>

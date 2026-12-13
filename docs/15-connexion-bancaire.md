@@ -77,6 +77,10 @@ Documentation officielle : <https://documentation.isabel.eu/ponto-connect/2/>
 Après le redéploiement, la console éditeur affiche « Banque (Ponto) : bac à sable · 0 connexion(s) », ou la
 liste des réglages manquants. L'onglet « Banque » apparaît alors chez le restaurateur.
 
+**« fichier introuvable ».** La console indique alors, en rouge sous la ligne, le chemin que le serveur a cherché
+et les fichiers réellement présents dans le dossier. La variable doit valoir `/etc/secrets/` suivi du nom exact
+du Secret File (mêmes minuscules, même extension). Le contenu du certificat ne va jamais dans la variable.
+
 **Import quotidien et rappels.** Ajouter la commande `bank_sync` à une tâche planifiée quotidienne existante
 pour ne pas en créer une nouvelle, par exemple :
 
