@@ -42,7 +42,7 @@ def bank_service_state():
     from apps.banking import ponto
     from apps.banking.models import BankConnection
     missing = ponto.missing_settings()
-    return {"configured": not missing, "environment": ponto.config()["env"], "missing": missing,
+    return {"configured": not missing, "environment": ponto.config()["env"], "missing": missing, "hints": ponto.setup_hints(),
             "redirect_uri": ponto.config()["redirect_uri"], "connections": BankConnection.objects.count()}
 
 STARTED_AT = datetime.now(dt_timezone.utc)
