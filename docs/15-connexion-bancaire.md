@@ -7,10 +7,13 @@ La connexion passe par **Ponto Connect**, un service d'Isabel (Belgique), établ
 comptes. L'application est en **lecture seule** : elle ne peut initier aucun paiement, et les codes bancaires
 du restaurateur ne passent jamais par elle.
 
-> **État au 12 décembre 2026.** Le code est écrit et vérifié par 29 tests automatiques et par un parcours complet
-> dans un navigateur, **face à un faux serveur Ponto local**. Il n'a pas encore été essayé avec le vrai bac à
-> sable de Ponto : c'est l'étape 3 ci-dessous. La mise en service réelle demande en plus une activation par
-> Isabel (étape 5).
+> **État au 13 décembre 2026.** Le code est vérifié par 34 tests automatiques et par un parcours complet dans un
+> navigateur face à un faux serveur Ponto local. L'éditeur a ensuite réussi l'essai avec le **vrai bac à sable de
+> Ponto** sur l'instance de démonstration. **Aucun essai n'a encore eu lieu en réel** (vraie banque, vrai compte) :
+> il demande l'activation par Isabel décrite à l'étape 5.
+
+**Guide imprimable** (éditeur, avec la fiche à remettre au restaurateur et une check-list par client) :
+[guides/guide-connexion-bancaire-ponto.pdf](guides/guide-connexion-bancaire-ponto.pdf).
 
 ## Pour le restaurateur
 
@@ -58,8 +61,8 @@ Documentation officielle : <https://documentation.isabel.eu/ponto-connect/2/>
 
 | Nom du fichier | Contenu |
 |---|---|
-| `ponto_certificate.pem` | le certificat |
-| `ponto_private_key.pem` | la clé privée |
+| `certificate.pem` | le certificat |
+| `private_key.pem` | la clé privée |
 
 **Variables d'environnement**
 
@@ -67,8 +70,8 @@ Documentation officielle : <https://documentation.isabel.eu/ponto-connect/2/>
 |---|---|
 | `PONTO_CLIENT_ID` | client_id du portail |
 | `PONTO_CLIENT_SECRET` | client_secret du portail |
-| `PONTO_CERT_PATH` | `/etc/secrets/ponto_certificate.pem` |
-| `PONTO_KEY_PATH` | `/etc/secrets/ponto_private_key.pem` |
+| `PONTO_CERT_PATH` | `/etc/secrets/certificate.pem` |
+| `PONTO_KEY_PATH` | `/etc/secrets/private_key.pem` |
 | `PONTO_KEY_PASSPHRASE` | la phrase secrète choisie à l'étape 1.3 |
 | `PONTO_ENV` | `sandbox` (bac à sable) ou `live` (réel) |
 | `BANK_TOKEN_KEY` | *(conseillé)* une longue chaîne aléatoire : clé de chiffrement des jetons bancaires. Sans elle, la clé est dérivée de `SECRET_KEY`. **Ne plus la changer ensuite** : les connexions existantes deviendraient illisibles et seraient à refaire. |
@@ -109,21 +112,77 @@ dans la documentation publique : ils sont à demander à Isabel. Chaque restaura
 La déconnexion depuis l'application supprime l'intégration chez Ponto, ce qui arrête la facturation ; si Ponto
 ne le confirme pas, l'application invite le restaurateur à retirer le lien dans son espace Ponto.
 
-### 5. Passage en réel
+### 5. Passage en réel : une seule fois, chez Isabel
 
-1. Dans le portail : créer une **équipe** avec une **application réelle** (« live ») et demander l'accès à
-   Ponto Connect. Isabel prend contact pour la procédure d'activation.
-2. Générer le **certificat réel** : la clé privée se crée sur son propre poste, on dépose une demande de
-   certificat (CSR) dans le portail, qui rend le certificat. Les commandes sont fournies par le portail.
-3. Déclarer l'adresse de retour de l'instance réelle et relever ses `client_id` / `client_secret`.
-4. Dans Render : remplacer les deux Secret Files et les variables, et passer `PONTO_ENV=live`.
-5. **Point à confirmer avec Isabel : la signature des requêtes.** La page « Security » de la documentation
-   demande de signer les requêtes HTTP des applications réelles ; la page « Go Live » de Ponto Connect n'exige un
-   certificat de signature que pour créer des paiements, ce que l'application ne fait pas. La signature n'est
-   **pas implémentée**. Si Isabel l'exige pour la lecture des comptes, c'est un développement à prévoir avant
-   la mise en service.
-6. Isabel recommande que plusieurs personnes aient accès à l'équipe réelle du portail et conservent leurs codes
-   de récupération.
+Une seule application réelle suffit pour tous vos clients : chaque client y ajoute simplement son adresse de retour.
+
+1. Dans le portail : créer une **équipe** (« team ») avec une **application réelle** (« live ») et demander l'accès
+   à Ponto Connect. Isabel prend contact pour la procédure d'activation. Trois points à régler avec eux :
+   - l'usage : lecture des comptes uniquement (aucun paiement) ;
+   - **qui paie** : vous, ou Isabel facture directement chaque restaurateur ; et à quel tarif ;
+   - **la signature des requêtes** : la page « Security » de leur documentation la demande pour les applications
+     réelles, la page « Go Live » de Ponto Connect ne l'exige que pour créer des paiements. L'application sait
+     signer ; il faut seulement savoir si c'est requis pour la lecture.
+2. Générer le **certificat réel** : contrairement au bac à sable, la clé privée se crée sur votre ordinateur. Le
+   portail fournit les commandes ; on y dépose la demande de certificat (CSR) et il rend le certificat. Conserver
+   la clé privée et sa phrase secrète dans un gestionnaire de mots de passe.
+3. Si Isabel demande la signature : générer de la même façon un **certificat de signature** et noter son identifiant.
+4. Relever le `client_id` et le `client_secret` de l'application réelle.
+5. Donner l'accès à l'équipe du portail à une seconde personne et conserver les codes de récupération.
+6. **Noter l'échéance** : un certificat généré dans le portail est valable un an. Isabel prévient par e-mail 61, 30,
+   7 et 1 jours avant. Un certificat expiré coupe la banque chez tous les clients à la fois : il faut alors en
+   générer un nouveau et remplacer le Secret File de chaque instance.
+
+### 6. Installation chez un client
+
+À refaire pour chaque instance. Compter un quart d'heure.
+
+1. **Portail d'Isabel** → application réelle → Ponto Connect → sécurité : ajouter l'adresse de retour du client,
+   `https://<domaine du client>/dashboard/banque`. La valeur exacte se copie depuis la fiche d'instance de sa console.
+2. **Render, service web du client** → Secret Files :
+
+   | Nom du fichier | Contenu |
+   |---|---|
+   | `certificate.pem` | le certificat réel |
+   | `private_key.pem` | sa clé privée |
+   | `signature_private_key.pem` | *(si signature)* la clé privée du certificat de signature |
+
+3. **Render, même service** → variables d'environnement :
+
+   | Variable | Valeur |
+   |---|---|
+   | `PONTO_CLIENT_ID` / `PONTO_CLIENT_SECRET` | ceux de l'application réelle |
+   | `PONTO_CERT_PATH` | `/etc/secrets/certificate.pem` |
+   | `PONTO_KEY_PATH` | `/etc/secrets/private_key.pem` |
+   | `PONTO_KEY_PASSPHRASE` | la phrase secrète de la clé |
+   | `PONTO_ENV` | `live` |
+   | `BANK_TOKEN_KEY` | une longue chaîne aléatoire **propre à ce client**, à ne plus changer |
+   | `PONTO_SIGNATURE_CERT_ID` | *(si signature)* l'identifiant du certificat de signature |
+   | `PONTO_SIGNATURE_KEY_PATH` | *(si signature)* `/etc/secrets/signature_private_key.pem` |
+   | `PONTO_SIGNATURE_KEY_PASSPHRASE` | *(si signature)* la phrase secrète de cette clé |
+
+4. **Tâche quotidienne du client** : ajouter `; python manage.py bank_sync` à la fin de la commande de sa tâche
+   planifiée quotidienne, et lui donner les mêmes variables `PONTO_*`, `BANK_TOKEN_KEY` et les mêmes Secret Files.
+5. **Vérifier** dans la console du client, fiche d'instance : « Banque (Ponto) : réel · 0 connexion(s) » en vert
+   (avec « requêtes signées » si la signature est réglée). En rouge, la fiche dit ce qui manque.
+6. **Prévenir le restaurateur** : l'onglet « Banque » est apparu dans Ventes. Lui remettre la marche à suivre
+   (« Pour le restaurateur », plus haut). Il lui faut son accès à sa banque en ligne et quelques minutes.
+7. Après sa connexion, la fiche d'instance affiche « 1 connexion(s) ». L'éditeur ne voit jamais ses comptes.
+
+### 7. Suivi et incidents
+
+| Situation | Que faire |
+|---|---|
+| Le restaurateur voit « Reconnecter ma banque » | L'autorisation a expiré ou a été retirée dans Ponto. Il clique et redonne son accord ; ses mouvements déjà importés sont conservés. |
+| Avis « votre banque redemandera votre accord » | Normal et périodique. Il clique sur « Renouveler l'accord » ; un e-mail le lui rappelle 7 jours avant. |
+| « Ponto ne répond pas » chez un seul client | Réessayer plus tard ; vérifier la fiche d'instance. |
+| « Ponto ne répond pas » chez tous les clients | Certificat expiré ou révoqué : en générer un nouveau et remplacer les Secret Files. |
+| Le client arrête son contrat | Lui faire cliquer « Déconnecter ma banque » avant la fermeture : cela supprime le lien chez Ponto et arrête sa facturation. À défaut, il le retire dans son espace Ponto. |
+| `BANK_TOKEN_KEY` (ou `SECRET_KEY` s'il n'y a pas de `BANK_TOKEN_KEY`) a changé | Les connexions sont illisibles : chaque restaurateur doit reconnecter sa banque. |
+| Les mouvements du jour n'apparaissent pas | Ponto relit les banques plusieurs fois par jour ; « Actualiser » demande une relecture, visible une minute plus tard. |
+
+À prévoir aussi dans votre contrat de licence : l'application conserve, pour le compte du restaurateur, des données
+bancaires de son établissement (soldes, mouvements, noms des contreparties). Faites relire cette clause par un juriste.
 
 ## Fonctionnement et sécurité
 
@@ -171,7 +230,8 @@ En mode plateforme, ajouter `restaurant=<id>`. Une autorisation expirée ou reti
 | `backend/apps/banking/management/commands/bank_sync.py` | Import quotidien et rappels par e-mail |
 | `frontend/app/dashboard/bank.jsx` | Onglet « Banque » |
 | `frontend/app/dashboard/banque/page.jsx` | Page de retour de Ponto |
-| `backend/tests/test_banking.py` | 29 tests, dont un serveur TLS local avec certificat client et clé protégée |
+| `backend/tests/test_banking.py` | 34 tests, dont un serveur TLS local avec certificat client, clé protégée et requêtes signées |
 
 Non couvert à ce jour : les notifications automatiques de Ponto (« webhooks »), l'initiation de paiements
-(volontairement hors périmètre), la signature HTTP des requêtes.
+(volontairement hors périmètre). La signature HTTP des requêtes est écrite et vérifiée localement, mais n'a pas
+été essayée face à Isabel.

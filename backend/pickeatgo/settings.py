@@ -207,14 +207,19 @@ EMAIL_SYNC   = env.bool("EMAIL_SYNC", default=False)   # True : envoi immédiat 
 # ou réel) ; PONTO_ENV choisit la page d'autorisation correspondante. Voir docs/15-connexion-bancaire.md.
 PONTO_CLIENT_ID      = env("PONTO_CLIENT_ID", default="")
 PONTO_CLIENT_SECRET  = env("PONTO_CLIENT_SECRET", default="")
-PONTO_CERT_PATH      = env("PONTO_CERT_PATH", default="")        # certificat client (PEM), ex. /etc/secrets/ponto_certificate.pem
-PONTO_KEY_PATH       = env("PONTO_KEY_PATH", default="")         # clé privée (PEM), ex. /etc/secrets/ponto_private_key.pem
+PONTO_CERT_PATH      = env("PONTO_CERT_PATH", default="")        # certificat client (PEM), ex. /etc/secrets/certificate.pem
+PONTO_KEY_PATH       = env("PONTO_KEY_PATH", default="")         # clé privée (PEM), ex. /etc/secrets/private_key.pem
 PONTO_KEY_PASSPHRASE = env("PONTO_KEY_PASSPHRASE", default="")   # phrase secrète de la clé privée
 PONTO_ENV            = env("PONTO_ENV", default="sandbox").strip().lower()      # sandbox | live
 PONTO_REDIRECT_URI   = env("PONTO_REDIRECT_URI", default="")     # défaut : <FRONTEND_URL>/dashboard/banque
 PONTO_API_URL        = env("PONTO_API_URL", default="https://api.ibanity.com")
 PONTO_AUTH_URL       = env("PONTO_AUTH_URL", default="")         # défaut selon PONTO_ENV
 PONTO_CA_BUNDLE      = env("PONTO_CA_BUNDLE", default="")        # tests uniquement
+# Signature HTTP des requêtes (certificat de signature du portail Isabel) : facultative, à renseigner si Isabel
+# l'exige en réel. Les trois réglages vont ensemble.
+PONTO_SIGNATURE_CERT_ID        = env("PONTO_SIGNATURE_CERT_ID", default="")          # identifiant du certificat de signature (portail)
+PONTO_SIGNATURE_KEY_PATH       = env("PONTO_SIGNATURE_KEY_PATH", default="")         # clé privée de signature (PEM)
+PONTO_SIGNATURE_KEY_PASSPHRASE = env("PONTO_SIGNATURE_KEY_PASSPHRASE", default="")
 BANK_TOKEN_KEY       = env("BANK_TOKEN_KEY", default="")         # clé de chiffrement des jetons bancaires (défaut : dérivée de SECRET_KEY)
 
 # ── Notifications push (Web Push / VAPID) ─────────────────────────────────────

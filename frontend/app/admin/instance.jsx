@@ -107,7 +107,7 @@ export default function InstanceCard({ info, error, compact = false, post = null
             <Dot ok={services.smtp} label="E-mails SMTP" detail={services.smtp ? services.email_from : "console (non envoyés)"} />
             {post && !compact && <EmailTest email={services.email} post={post} />}
             <Dot ok={services.push} label="Clés push VAPID" detail={services.push ? services.push_contact : "non configurées"} />
-            {services.bank && <Dot ok={services.bank.configured} label="Banque (Ponto)" detail={services.bank.configured ? `${services.bank.environment === "live" ? "réel" : "bac à sable"} · ${services.bank.connections} connexion(s)` : "non activée"} />}
+            {services.bank && <Dot ok={services.bank.configured} label="Banque (Ponto)" detail={services.bank.configured ? `${services.bank.environment === "live" ? "réel" : "bac à sable"}${services.bank.signature ? " · requêtes signées" : ""} · ${services.bank.connections} connexion(s)` : "non activée"} />}
             {services.bank && !compact && (
               <p style={{ fontSize: 11, color: "#64748B", lineHeight: 1.5, overflowWrap: "anywhere" }}>
                 {services.bank.configured ? "Adresse de retour déclarée chez Isabel : " : `Réglages manquants : ${services.bank.missing.join(", ")}. Adresse de retour à déclarer chez Isabel : `}

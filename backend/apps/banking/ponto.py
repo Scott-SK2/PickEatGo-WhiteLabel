@@ -7,17 +7,18 @@ Documentation : https://documentation.isabel.eu/ponto-connect/2/
   - Autorisation : OAuth2 « authorization code » avec PKCE ; jeton d'accès valable 30 min, jeton de
     rafraîchissement à usage unique (un nouveau est rendu à chaque échange), expiré après 90 jours sans usage.
   - Réponses au format JSON:API, pagination par curseur (links.next).
-  - Signature HTTP des requêtes : non implémentée ici. Elle n'est pas exigée dans le bac à sable. En réel, la page
-    « Security » la demande pour les applications en production, et la page « Go Live » de Ponto Connect ne réclame
-    un certificat de signature que pour créer des paiements (ce que cette application ne fait pas) : à confirmer
-    avec Isabel lors de l'activation, voir docs/15-connexion-bancaire.md.
+  - Signature HTTP des requêtes (en-têtes Digest et Signature, RSASSA-PSS) : facultative, activée par les trois
+    réglages PONTO_SIGNATURE_*. Elle n'est pas exigée dans le bac à sable. En réel, la page « Security » la demande
+    pour les applications en production, alors que la page « Go Live » de Ponto Connect ne réclame un certificat
+    de signature que pour créer des paiements (ce que cette application ne fait pas) : à confirmer avec Isabel.
 
 Ce module ne connaît ni la base ni les restaurants : il parle à Ponto et lève PontoError.
 """
 import base64
 import hashlib
 import ssl
-from urllib.parse import urlencode
+import time
+from urllib.parse import urlencode, urlsplit
 
 import requests
 from django.conf import settings
@@ -59,6 +60,9 @@ def config():
         "api_url": api_url,
         "auth_url": getattr(settings, "PONTO_AUTH_URL", "") or AUTH_URLS.get(env, AUTH_URLS["sandbox"]),
         "env": env if env in AUTH_URLS else "sandbox",
+        "signature_cert_id": (getattr(settings, "PONTO_SIGNATURE_CERT_ID", "") or "").strip(),
+        "signature_key_path": (getattr(settings, "PONTO_SIGNATURE_KEY_PATH", "") or "").strip().strip("\"'"),
+        "signature_key_passphrase": getattr(settings, "PONTO_SIGNATURE_KEY_PASSPHRASE", "") or "",
         "redirect_uri": getattr(settings, "PONTO_REDIRECT_URI", "") or f"{settings.FRONTEND_URL.rstrip('/')}/dashboard/banque",
     }
 
@@ -77,7 +81,19 @@ def missing_settings():
                 missing.append(name)
             elif not os.path.isfile(c[key]):
                 missing.append(f"{name} (fichier introuvable)")
+    if c["signature_cert_id"] or c["signature_key_path"]:        # signature : tout ou rien
+        if not c["signature_cert_id"]:
+            missing.append("PONTO_SIGNATURE_CERT_ID")
+        if not c["signature_key_path"]:
+            missing.append("PONTO_SIGNATURE_KEY_PATH")
+        elif not os.path.isfile(c["signature_key_path"]):
+            missing.append("PONTO_SIGNATURE_KEY_PATH (fichier introuvable)")
     return missing
+
+
+def signature_enabled():
+    c = config()
+    return bool(c["signature_cert_id"] and c["signature_key_path"])
 
 
 def setup_hints():
@@ -89,7 +105,8 @@ def setup_hints():
     c, hints, folders = config(), [], []
     if c["api_url"].startswith("http://"):
         return hints
-    for name, key, example in (("PONTO_CERT_PATH", "cert_path", "ponto_certificate.pem"), ("PONTO_KEY_PATH", "key_path", "ponto_private_key.pem")):
+    for name, key, example in (("PONTO_CERT_PATH", "cert_path", "certificate.pem"), ("PONTO_KEY_PATH", "key_path", "private_key.pem"),
+                               ("PONTO_SIGNATURE_KEY_PATH", "signature_key_path", "signature_private_key.pem")):
         value = c[key]
         if not value or os.path.isfile(value):
             continue
@@ -132,6 +149,51 @@ class _ClientCertAdapter(HTTPAdapter):
         return super().proxy_manager_for(*args, **kwargs)
 
 
+def body_digest(raw):
+    """En-tête Digest : SHA-512 du corps brut, en base64 (chaîne vide pour une requête sans corps)."""
+    if raw is None:
+        raw = b""
+    if isinstance(raw, str):
+        raw = raw.encode()
+    return "SHA-512=" + base64.b64encode(hashlib.sha512(raw).digest()).decode()
+
+
+class _Signer:
+    """
+    Signature HTTP d'Isabel API Hub (documentation « Security → HTTP Signature ») : RSASSA-PSS, SHA-256, MGF1 SHA-256,
+    sel de 32 octets. Sont signés : (request-target), host, digest, (created), puis authorization et les en-têtes
+    ibanity-* s'ils sont présents.
+    """
+
+    def __init__(self, cert_id, key_path, passphrase):
+        from cryptography.hazmat.primitives.serialization import load_pem_private_key
+        try:
+            with open(key_path, "rb") as fh:
+                self._key = load_pem_private_key(fh.read(), password=passphrase.encode() if passphrase else None)
+        except (OSError, ValueError, TypeError) as exc:
+            raise PontoError(f"Clé de signature Ponto illisible : {type(exc).__name__} (chemin ou phrase secrète à vérifier).", code="certificate")
+        self._cert_id = cert_id
+
+    def sign(self, prepared, now=None):
+        """Ajoute Digest et Signature à une requête préparée (requests.PreparedRequest)."""
+        from cryptography.hazmat.primitives import hashes
+        from cryptography.hazmat.primitives.asymmetric import padding
+        created = int(now if now is not None else time.time())
+        host = urlsplit(prepared.url).netloc
+        prepared.headers["Host"] = host
+        prepared.headers["Digest"] = body_digest(prepared.body)
+        lines = [("(request-target)", f"{prepared.method.lower()} {prepared.path_url}"), ("host", host),
+                 ("digest", prepared.headers["Digest"]), ("(created)", str(created))]
+        if prepared.headers.get("Authorization"):
+            lines.append(("authorization", prepared.headers["Authorization"]))
+        lines += [(k.lower(), v) for k, v in prepared.headers.items() if k.lower().startswith("ibanity-")]
+        signing_string = "\n".join(f"{k}: {v}" for k, v in lines)
+        raw = self._key.sign(signing_string.encode(), padding.PSS(mgf=padding.MGF1(hashes.SHA256()), salt_length=32), hashes.SHA256())
+        prepared.headers["Signature"] = (f'keyId="{self._cert_id}",created={created},algorithm="hs2019",'
+                                         f'headers="{" ".join(k for k, _ in lines)}",signature="{base64.b64encode(raw).decode()}"')
+        return prepared
+
+
 def pkce_challenge(verifier):
     return base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
 
@@ -140,6 +202,8 @@ class PontoClient:
     def __init__(self, session=None):
         self.cfg = config()
         self.session = session or self._build_session()
+        c = self.cfg
+        self.signer = _Signer(c["signature_cert_id"], c["signature_key_path"], c["signature_key_passphrase"]) if c["signature_cert_id"] and c["signature_key_path"] else None
 
     def _build_session(self):
         s = requests.Session()
@@ -165,7 +229,13 @@ class PontoClient:
         if json is not None:
             headers["Content-Type"] = "application/vnd.api+json"
         try:
-            resp = self.session.request(method, url, headers=headers, data=form, json=json, params=params, timeout=TIMEOUT)
+            if self.signer:
+                # Même enchaînement que session.request, avec la signature posée sur la requête telle qu'elle part
+                prepared = self.session.prepare_request(requests.Request(method, url, headers=headers, data=form, json=json, params=params))
+                self.signer.sign(prepared)
+                resp = self.session.send(prepared, timeout=TIMEOUT, **self.session.merge_environment_settings(prepared.url, {}, None, None, None))
+            else:
+                resp = self.session.request(method, url, headers=headers, data=form, json=json, params=params, timeout=TIMEOUT)
         except requests.RequestException as exc:
             raise PontoError(f"Ponto injoignable : {type(exc).__name__}.", code="network")
         if resp.status_code >= 400:
