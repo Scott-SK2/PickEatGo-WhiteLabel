@@ -445,6 +445,46 @@ class TestHttpClient:
         settings.PONTO_CERT_PATH = str(tmp_path / "certificate.pem")
         assert ponto.setup_hints() == [] and ponto.is_configured()
 
+    def test_digest_of_an_empty_body_is_the_documented_value(self):
+        # Valeur publiée dans la documentation d'Isabel (« Security → HTTP Signature ») : c'est le SHA-512 d'un corps
+        # vide, celui de toutes les lectures (GET) et de la suppression d'intégration (DELETE).
+        expected = "SHA-512=z4PhNX7vuL3xVChQ1m2AB9Yg5AULVxXcg/SpIdNs6c5H0NE8XYXysP+DGNKHfuwvY7kxvUdBeoGlODJ6+SfaPg=="
+        assert ponto.body_digest(None) == ponto.body_digest("") == ponto.body_digest(b"") == expected
+        assert ponto.body_digest("a=1") != expected
+
+    def test_signed_token_request_covers_body_and_basic_authorization(self, ponto_settings, tmp_path):
+        import requests
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric import rsa
+        key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        (tmp_path / "sig.key").write_bytes(key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
+        ponto_settings.PONTO_SIGNATURE_CERT_ID, ponto_settings.PONTO_SIGNATURE_KEY_PATH = "cert-1", str(tmp_path / "sig.key")
+
+        class Capture(requests.Session):
+            def send(self, prepared, **kwargs):
+                self.sent, self.kwargs = prepared, kwargs
+                r = requests.Response(); r.status_code = 200; r._content = b'{"access_token": "a", "refresh_token": "r"}'
+                return r
+        s = Capture()
+        ponto.PontoClient(session=s).refresh("jeton-de-rafraichissement")
+        h = {k.lower(): v for k, v in s.sent.headers.items()}
+        assert "refresh_token=jeton-de-rafraichissement" in s.sent.body
+        assert h["digest"] == ponto.body_digest(s.sent.body) and h["host"] == "api.ibanity.com" and h["authorization"].startswith("Basic ")
+        names = _check_signature(h, "post /ponto-connect/oauth2/token", key.public_key())
+        assert names == ["(request-target)", "host", "digest", "(created)", "authorization"] and s.kwargs["timeout"] == ponto.TIMEOUT
+
+    def test_signature_settings_go_together(self, ponto_settings, tmp_path):
+        assert not ponto.signature_enabled() and ponto.PontoClient(session=StubSession([])).signer is None
+        ponto_settings.PONTO_SIGNATURE_CERT_ID = "cert-1"
+        assert ponto.missing_settings() == ["PONTO_SIGNATURE_KEY_PATH"]
+        ponto_settings.PONTO_SIGNATURE_KEY_PATH = str(tmp_path / "absente.key")
+        assert ponto.missing_settings() == ["PONTO_SIGNATURE_KEY_PATH (fichier introuvable)"]
+        assert any("PONTO_SIGNATURE_KEY_PATH vaut" in h for h in ponto.setup_hints())
+        (tmp_path / "absente.key").write_text("pas une clé")
+        with pytest.raises(ponto.PontoError) as e:
+            ponto.PontoClient(session=StubSession([]))
+        assert e.value.code == "certificate"
+
     def test_setup_hints_never_echo_a_pasted_key(self, ponto_settings, settings):
         settings.PONTO_KEY_PATH = "-----BEGIN ENCRYPTED PRIVATE KEY-----\nMIISECRET\n-----END ENCRYPTED PRIVATE KEY-----"
         hints = ponto.setup_hints()
@@ -469,6 +509,21 @@ def _make_cert(cn, issuer=None, issuer_key=None, ca=False):
     return b.sign(issuer_key or key, hashes.SHA256()), key
 
 
+def _check_signature(headers, request_target, public_key):
+    """Vérifie l'en-tête Signature comme le fait Isabel API Hub ; rend la liste des en-têtes signés."""
+    import base64, re, time
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import padding
+    parts = dict(re.findall(r'(\w+)="?([^",]+)"?', headers["signature"].split(',signature="')[0]))
+    signature = base64.b64decode(headers["signature"].split(',signature="')[1].rstrip('"'))
+    names = re.search(r'headers="([^"]+)"', headers["signature"]).group(1).split(" ")
+    assert abs(int(parts["created"]) - time.time()) < 60
+    values = {"(request-target)": request_target, "(created)": parts["created"]}
+    signing_string = "\n".join(f"{n}: {values.get(n) or headers[n]}" for n in names)
+    public_key.verify(signature, signing_string.encode(), padding.PSS(mgf=padding.MGF1(hashes.SHA256()), salt_length=32), hashes.SHA256())    # lève si invalide
+    return names
+
+
 def test_client_certificate_with_passphrase_reaches_a_mutual_tls_server(ponto_settings, tmp_path):
     """Le point le plus délicat du client : présenter un certificat dont la clé privée est protégée par une phrase secrète."""
     from cryptography.hazmat.primitives import serialization
@@ -487,6 +542,7 @@ def test_client_certificate_with_passphrase_reaches_a_mutual_tls_server(ponto_se
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
             seen["client"] = dict(x[0] for x in self.connection.getpeercert()["subject"])["commonName"]
+            seen["path"], seen["headers"] = self.path, {k.lower(): v for k, v in self.headers.items()}
             body = json.dumps({"sub": "org", "name": "Org"}).encode()
             self.send_response(200); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(body))); self.end_headers()
             self.wfile.write(body)
@@ -504,6 +560,21 @@ def test_client_certificate_with_passphrase_reaches_a_mutual_tls_server(ponto_se
         ponto_settings.PONTO_KEY_PASSPHRASE, ponto_settings.PONTO_CA_BUNDLE = "phrase-secrete", str(files["ca.pem"])
         assert ponto.PontoClient().userinfo("jeton") == {"sub": "org", "name": "Org"}
         assert seen["client"] == "application de test"
+        assert "signature" not in seen["headers"] and "digest" not in seen["headers"]      # sans réglage de signature : requête inchangée
+
+        # Signature HTTP (exigible en réel) : vérifiée sur la requête telle qu'elle arrive au serveur
+        from cryptography.hazmat.primitives.asymmetric import rsa
+        sig_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        (tmp_path / "sig.key").write_bytes(sig_key.private_bytes(pem, serialization.PrivateFormat.PKCS8, serialization.BestAvailableEncryption(b"phrase-de-signature")))
+        ponto_settings.PONTO_SIGNATURE_CERT_ID, ponto_settings.PONTO_SIGNATURE_KEY_PATH = "62f02718-eeee-46e1-b5eb-e8fd6e799c2e", str(tmp_path / "sig.key")
+        ponto_settings.PONTO_SIGNATURE_KEY_PASSPHRASE = "phrase-de-signature"
+        assert ponto.signature_enabled() and ponto.is_configured()
+        list(ponto.PontoClient().transaction_pages("jeton", "compte-1", max_pages=1))
+        assert seen["path"].startswith("/ponto-connect/accounts/compte-1/transactions?page")
+        signed = _check_signature(seen["headers"], f"get {seen['path']}", sig_key.public_key())
+        assert signed[:5] == ["(request-target)", "host", "digest", "(created)", "authorization"]
+        assert seen["headers"]["host"] == f"127.0.0.1:{server.server_port}" and seen["headers"]["digest"] == ponto.body_digest(b"")
+        assert 'keyId="62f02718-eeee-46e1-b5eb-e8fd6e799c2e"' in seen["headers"]["signature"] and 'algorithm="hs2019"' in seen["headers"]["signature"]
         ponto_settings.PONTO_KEY_PASSPHRASE = "mauvaise"
         with pytest.raises(ponto.PontoError) as e:
             ponto.PontoClient()

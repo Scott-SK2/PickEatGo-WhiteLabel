@@ -42,6 +42,9 @@ demi-journée à la main, moins d'une heure avec l'outillage.
 9. Lister l'instance dans le registre interne (`tools/instances/registry.json`, non versionné :
    nom, domaine, identifiants des services, date de mise en service, contact).
 
+**Option : connexion bancaire.** Pour permettre au restaurateur de relier son compte bancaire (onglet « Banque »),
+suivre « Installation chez un client » dans [15 · Connexion bancaire](15-connexion-bancaire.md).
+
 ## Outillage (dès la troisième instance)
 
 ```
@@ -76,7 +79,8 @@ s'exécute contre cette instance avec `APP_MODE=single`.
 
 ## Fin de contrat
 
-Exporter les données du restaurateur (ventes CSV / Excel, clientèle CSV depuis le tableau de
+Si la banque est connectée, faire d'abord cliquer le restaurateur sur « Déconnecter ma banque » (cela arrête la
+facturation de Ponto). Exporter les données du restaurateur (ventes CSV / Excel, clientèle CSV depuis le tableau de
 bord ; sauvegarde Postgres pour l'éditeur), puis supprimer le service, la base, le Key Value, le
 projet Vercel et le dossier Cloudinary de l'instance après le délai convenu. Retirer l'entrée du registre.
 

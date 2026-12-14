@@ -128,10 +128,12 @@ Planification `0 6 1 * *`. Nécessite la configuration SMTP. Pour renvoyer un mo
 Permet au restaurateur de relier son compte bancaire professionnel (lecture seule). Procédure complète :
 `docs/15-connexion-bancaire.md`. En résumé, sur le service web :
 
-- **Secret Files** : `ponto_certificate.pem` et `ponto_private_key.pem` (téléchargés du portail développeur d'Isabel).
-- **Variables** : `PONTO_CLIENT_ID`, `PONTO_CLIENT_SECRET`, `PONTO_CERT_PATH=/etc/secrets/ponto_certificate.pem`,
-  `PONTO_KEY_PATH=/etc/secrets/ponto_private_key.pem`, `PONTO_KEY_PASSPHRASE`, `PONTO_ENV=sandbox` (ou `live`),
+- **Secret Files** : `certificate.pem` et `private_key.pem` (fournis par le portail développeur d'Isabel).
+- **Variables** : `PONTO_CLIENT_ID`, `PONTO_CLIENT_SECRET`, `PONTO_CERT_PATH=/etc/secrets/certificate.pem`,
+  `PONTO_KEY_PATH=/etc/secrets/private_key.pem`, `PONTO_KEY_PASSPHRASE`, `PONTO_ENV=sandbox` (ou `live`),
   et de préférence `BANK_TOKEN_KEY` (longue chaîne aléatoire, à ne plus changer ensuite).
+- **Signature des requêtes** (seulement si Isabel l'exige en réel) : `PONTO_SIGNATURE_CERT_ID`, `PONTO_SIGNATURE_KEY_PATH`,
+  `PONTO_SIGNATURE_KEY_PASSPHRASE`.
 - **Adresse de retour** à déclarer dans le portail : `https://<domaine de l'instance>/dashboard/banque`.
 - **Import quotidien** : enchaîner `python manage.py bank_sync` à un Cron Job quotidien existant
   (`… python manage.py stock_digest ; python manage.py bank_sync`), avec les mêmes variables et Secret Files.
