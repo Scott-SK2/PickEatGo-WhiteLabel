@@ -78,17 +78,25 @@ la tolérance dépassée, **les commandes en ligne sont suspendues** ; la caisse
 
 ### 1. Compte Stripe de l'éditeur
 
-1. Créer un compte Stripe au nom de l'entreprise.
-2. Activer **Connect** et compléter le profil de plateforme (Stripe le demande avant de pouvoir créer des comptes
-   pour les restaurants).
-3. Activer le **portail client** (Paramètres → Facturation → Portail client), sans quoi « Factures et moyen de
+1. Créer un compte Stripe au nom de l'entreprise : <https://dashboard.stripe.com/register>. Le pays choisi à
+   l'inscription ne se change plus. Les essais sont possibles tout de suite, avant la vérification de l'entreprise.
+2. Rester dans l'**environnement de test** (bac à sable) pour toute la mise en place : clé, notifications, essais.
+3. Activer **Connect** (<https://dashboard.stripe.com/connect>) et compléter le profil de plateforme
+   (<https://dashboard.stripe.com/connect/settings/profile>) : les restaurants encaissent directement leurs clients,
+   l'inscription est hébergée par Stripe, ils ont accès au tableau de bord Stripe complet.
+4. Renseigner l'**image de l'inscription** (<https://dashboard.stripe.com/settings/connect/onboarding-interface>) :
+   nom, icône et couleur. Stripe l'exige pour afficher son formulaire d'inscription aux restaurants.
+5. Activer le **portail client** (Paramètres → Facturation → Portail client), sans quoi « Factures et moyen de
    paiement » répond que l'espace n'est pas disponible.
-4. Relever la **clé secrète de test** (`sk_test_…`). La clé réelle (`sk_live_…`) viendra après les essais.
+6. Relever la **clé secrète de test** (`sk_test_…`) sur <https://dashboard.stripe.com/apikeys>. La clé réelle (`sk_live_…`) viendra après les essais.
 
 ### 2. Notifications de Stripe (webhooks)
 
-Dans Stripe (Workbench → Webhooks), créer une destination vers
-`https://<adresse de l'API de l'instance>/api/v1/billing/webhook/` :
+Dans Stripe (Workbench → Webhooks → « Create an event destination »), créer une destination de type « Webhook
+endpoint » vers `https://<adresse de l'API de l'instance>/api/v1/billing/webhook/`.
+
+**Format à choisir : « Snapshot »** (et non « Thin », que Stripe propose par défaut). L'application lit le contenu
+complet de l'événement ; avec le format « Thin », les notifications seraient reçues mais ignorées.
 
 | Destination | « Événements de » | Événements |
 |---|---|---|
