@@ -37,6 +37,8 @@ class RestaurantSerializer(serializers.ModelSerializer):
     delivery_days = serializers.ListField(child=serializers.IntegerField(min_value=0, max_value=6), required=False)
     delivery_schedule_label = serializers.ReadOnlyField()
     is_open_now  = serializers.ReadOnlyField()      # interrupteur ET horaires du jour
+    online_payment     = serializers.SerializerMethodField()   # {enabled, required} : paiement par carte à la commande
+    ordering_suspended = serializers.SerializerMethodField()   # abonnement non à jour : commandes en ligne suspendues
     open_status  = serializers.ReadOnlyField()      # « Ouvert · ferme à 22:00 », « Fermé · ouvre à 11:30 »…
 
     class Meta:
@@ -46,7 +48,7 @@ class RestaurantSerializer(serializers.ModelSerializer):
             "name", "slug", "description", "cuisine",
             "address", "city", "phone", "email",
             "logo", "logo_url", "banner", "banner_url", "banner_color", "emoji", "gallery",
-            "status", "is_open", "is_open_now", "open_status", "slot_interval", "prep_time_avg", "max_orders_per_slot", "is_featured",
+            "status", "is_open", "is_open_now", "open_status", "online_payment", "ordering_suspended", "slot_interval", "prep_time_avg", "max_orders_per_slot", "is_featured",
             "vat_number", "receipt_footer",
             "vat_rate_on_site", "vat_rate_takeaway", "counter_is_on_site", "accountant_email", "accounting_auto_send",
             "allow_on_site", "allow_pickup", "allow_delivery",
@@ -62,11 +64,20 @@ class RestaurantSerializer(serializers.ModelSerializer):
             "hours", "created_at", "updated_at",
         ]
         read_only_fields = ["id", "slug", "owner", "owner_name", "owner_email", "delivery_schedule_label", "is_open_now", "open_status",
+                            "online_payment", "ordering_suspended",
                             "total_orders", "total_revenue", "avg_rating",
                             "monthly_due", "created_at", "updated_at"]
 
     ADMIN_ONLY_FIELDS = ("status", "is_featured", "contract_model", "commission_pct", "monthly_fee", "featured_fee",
                          "admin_manages_menu", "contract_notes", "contract_paid", "invoicing_day")
+
+    def get_online_payment(self, obj):
+        from apps.billing.services import online_payment_state
+        return online_payment_state(obj)
+
+    def get_ordering_suspended(self, obj):
+        from apps.billing.services import ordering_blocked
+        return ordering_blocked(obj)
 
     def get_fields(self):
         """Le contrat et le statut ne sont modifiables que par l'administration."""

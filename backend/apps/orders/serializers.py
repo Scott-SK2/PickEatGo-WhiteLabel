@@ -41,12 +41,12 @@ class OrderSerializer(serializers.ModelSerializer):
         fields = [
             "id","number","client","client_name","client_phone","restaurant","restaurant_name",
             "status","status_display","order_type","order_type_display",
-            "payment_method","payment_method_display","created_by","created_by_name","employee","employee_name",
+            "payment_method","payment_method_display","payment_status","created_by","created_by_name","employee","employee_name",
             "pickup_slot","pickup_date","note",
             "total_price","subtotal","discount_amount","discount_label","loyalty_reward","delivery_address","delivery_postcode","delivery_fee",
             "client_rating","client_comment","owner_reply","owner_reply_at","items","created_at","updated_at",
         ]
-        read_only_fields = ["id","number","total_price","subtotal","discount_amount","discount_label","loyalty_reward","delivery_fee",
+        read_only_fields = ["id","number","total_price","subtotal","discount_amount","discount_label","loyalty_reward","delivery_fee","payment_status",
                             "client_rating","client_comment","owner_reply","owner_reply_at","created_at","updated_at"]
 
     def get_client_name(self, obj):
@@ -128,10 +128,11 @@ class OrderCreateSerializer(serializers.ModelSerializer):
     """Commande passée par un client sur le site."""
     items      = OrderItemCreateSerializer(many=True, min_length=1)
     promo_code = serializers.CharField(required=False, allow_blank=True, write_only=True)
+    pay_online = serializers.BooleanField(required=False, default=False, write_only=True)     # payer par carte maintenant
 
     class Meta:
         model  = Order
-        fields = ["restaurant","order_type","pickup_slot","pickup_date","note","items","promo_code","delivery_address","delivery_postcode"]
+        fields = ["restaurant","order_type","pickup_slot","pickup_date","note","items","promo_code","pay_online","delivery_address","delivery_postcode"]
 
     def validate_order_type(self, value):
         if value == Order.COUNTER:
@@ -145,8 +146,16 @@ class OrderCreateSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("Ce restaurant n'est pas disponible.")
         if restaurant.status != "active":
             raise serializers.ValidationError("Ce restaurant n'est pas disponible.")
+        from apps.billing import services as billing
+        if billing.ordering_blocked(restaurant):
+            raise serializers.ValidationError("Les commandes en ligne sont momentanément indisponibles pour ce restaurant.")
         if not restaurant.is_open_now:
             raise serializers.ValidationError(f"Ce restaurant est actuellement fermé ({restaurant.open_status.lower()}).")
+        online = billing.online_payment_state(restaurant)
+        if data.get("pay_online") and not online["enabled"]:
+            raise serializers.ValidationError({"pay_online": "Le paiement par carte n'est pas disponible pour ce restaurant."})
+        if online["required"] and not data.get("pay_online"):
+            raise serializers.ValidationError({"pay_online": "Ce restaurant demande le paiement par carte à la commande."})
         # Le retrait ne peut pas être dans le passé (tolérance de 30 min pour une commande en cours de saisie)
         if data.get("pickup_date") and data.get("pickup_slot"):
             from datetime import datetime, timedelta
@@ -184,6 +193,7 @@ class OrderCreateSerializer(serializers.ModelSerializer):
     def create(self, validated_data):
         items_data = validated_data.pop("items")
         promo      = validated_data.pop("promo_code", "")
+        pay_online = validated_data.pop("pay_online", False)
         client     = self.context["request"].user
         # Verrou sur le restaurant : la capacité du créneau est recomptée à l'abri des commandes simultanées
         from apps.restaurants.models import Restaurant
@@ -214,6 +224,10 @@ class OrderCreateSerializer(serializers.ModelSerializer):
             consume_for_order(order, user=client)   # réserve le stock dès la commande
         except ValueError as e:
             raise serializers.ValidationError({"items": str(e)})
+        from apps.billing.services import MIN_ONLINE_AMOUNT
+        if pay_online and order.total_price >= MIN_ONLINE_AMOUNT:      # commande offerte (fidélité) : rien à payer
+            order.payment_status = Order.PAY_PENDING
+            order.save(update_fields=["payment_status"])
         return order
 
 

@@ -175,7 +175,7 @@ def sales_summary(restaurant, d_from, d_to, group="day"):
     waste_value = sum((abs(m.delta) * m.unit_cost for m in waste_qs if m.unit_cost is not None), Decimal(0))
 
     cancelled = Order.objects.filter(restaurant=restaurant, status=Order.CANCELLED,
-                                     created_at__date__gte=d_from, created_at__date__lte=d_to).count()
+                                     created_at__date__gte=d_from, created_at__date__lte=d_to).exclude(payment_status=Order.PAY_ABANDONED).count()
     n = len(orders)
     best_period = max(periods.values(), key=lambda p: p["revenue"], default=None)
     best_hour = max(range(24), key=lambda h: by_hour[h]) if any(by_hour) else None
@@ -204,7 +204,7 @@ def daily_stats(restaurant, days=7):
     """Activité des N derniers jours (commandes non annulées, revenu des ventes récupérées) pour les graphiques."""
     today = timezone.localdate()
     d_from = today - timedelta(days=days - 1)
-    qs = Order.objects.filter(restaurant=restaurant, created_at__date__gte=d_from).exclude(status=Order.CANCELLED)
+    qs = Order.objects.filter(restaurant=restaurant, created_at__date__gte=d_from).exclude(status=Order.CANCELLED).exclude(payment_status__in=Order.NEVER_PAID)
     buckets = OrderedDict()
     cursor = d_from
     while cursor <= today:
@@ -250,7 +250,7 @@ def customers_summary(restaurant, search="", ordering="-total_spent", show_conta
     from collections import Counter
     orders = (Order.objects
               .filter(restaurant=restaurant, client__isnull=False)
-              .exclude(status=Order.CANCELLED)
+              .exclude(status=Order.CANCELLED).exclude(payment_status__in=Order.NEVER_PAID)
               .select_related("client")
               .prefetch_related("items")
               .order_by("created_at"))

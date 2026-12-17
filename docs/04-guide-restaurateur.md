@@ -132,6 +132,11 @@ Un **bilan hebdomadaire** par e-mail (chiffre d'affaires, ventes, panier moyen c
 la semaine précédente, meilleurs produits, alertes, avis sans réponse) est disponible en
 tâche planifiée.
 
+**Paiement par carte et abonnement** (Paramètres, réservés au titulaire) : vos clients paient par carte à la
+commande, l'argent arrive directement sur votre compte Stripe ; annuler une commande payée rembourse le client.
+Votre abonnement à l'application se suit et se règle au même endroit. Détail :
+[16 · Paiement par carte et abonnements](16-paiements-abonnements.md).
+
 **Onglet « Banque »** (si la connexion bancaire est activée sur votre application ; réservé au titulaire) :
 reliez votre compte bancaire professionnel par Ponto, en lecture seule, pour voir soldes et mouvements à
 côté de vos ventes et exporter un relevé PDF. Vous donnez votre accord chez votre banque ; vos codes ne passent

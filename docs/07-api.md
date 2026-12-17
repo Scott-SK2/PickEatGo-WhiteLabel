@@ -151,6 +151,11 @@ Champs en lecture d'un plat : `image_url`, `image_urls`, `photos`, `is_out_of_st
 | GET / POST / DELETE | `push/subscription/` | C | État de l'abonnement de cet appareil (`?endpoint=`), enregistrement (`PushSubscription.toJSON()`), suppression. |
 | POST | `push/test/` | C | Envoie une notification de test à l'utilisateur. |
 
+## Paiements et abonnements (`billing/`)
+
+Routes et accès : [16 · Paiement par carte et abonnements](16-paiements-abonnements.md#api). `POST orders/` accepte
+`pay_online` et rend alors `payment_url` ; une commande porte `payment_status`.
+
 ## Banque (`banking/`)
 
 Réservé au titulaire du restaurant (le compte admin est refusé). Routes et paramètres :

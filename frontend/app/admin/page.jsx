@@ -6,6 +6,7 @@ import { useAuth } from "../../lib/AuthContext";
 import { apiFetch as coreFetch } from "../../lib/api";
 import { useBrand } from "../../lib/BrandContext";
 import InstanceCard, { useInstanceInfo } from "./instance";
+import BillingAdmin, { BILLING_ADMIN_CSS } from "./billing";
 
 const API = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api/v1";
 
@@ -109,7 +110,7 @@ export default function AdminDashboard() {
   const { info: instance, error: instanceError } = useInstanceInfo(single && !!user && user.role === "admin", get, instanceTick);
 
   const [page, setPage]               = useState("dashboard");
-  useHistoryPage(page, setPage, { home: "dashboard", pages: ["dashboard","restaurants","users","contracts","reports","stats","settings","instance"] });   // bouton Retour du téléphone = écran précédent ; rechargement = même écran
+  useHistoryPage(page, setPage, { home: "dashboard", pages: ["dashboard","restaurants","users","contracts","reports","stats","settings","instance","billing"] });   // bouton Retour du téléphone = écran précédent ; rechargement = même écran
   const [search, setSearch]           = useState("");
   const [restFilter, setRestFilter]   = useState("all");
   const [userFilter, setUserFilter]   = useState("all");
@@ -241,6 +242,7 @@ export default function AdminDashboard() {
   const NAV=(single?[
     {id:"dashboard",  label:"Dashboard",   icon:"dashboard",   badge:null},
     {id:"instance",   label:"Instance",    icon:"restaurants", badge:null},
+    {id:"billing",    label:"Abonnements", icon:"contracts",   badge:null},
     {id:"users",      label:"Utilisateurs",icon:"users",       badge:null},
     {id:"reports",    label:"Signalements",icon:"reports",     badge:pendingReports.length>0?pendingReports.length:null},
     {id:"stats",      label:"Statistiques",icon:"stats",       badge:null},
@@ -251,6 +253,7 @@ export default function AdminDashboard() {
     {id:"users",      label:"Utilisateurs",icon:"users",       badge:null},
     {id:"reports",    label:"Signalements",icon:"reports",     badge:pendingReports.length>0?pendingReports.length:null},
     {id:"contracts",  label:"Contrats",    icon:"contracts",   badge:unpaidCount>0?unpaidCount:null},
+    {id:"billing",    label:"Abonnements", icon:"contracts",   badge:null},
     {id:"stats",      label:"Statistiques",icon:"stats",       badge:null},
     {id:"settings",   label:"Paramètres",  icon:"settings",    badge:null},
   ]);
@@ -293,7 +296,7 @@ export default function AdminDashboard() {
       <main className="main">
         <header className="topbar">
           <div>
-            <h1 className="page-title">{{dashboard:"Vue d'ensemble",restaurants:"Restaurants",users:"Utilisateurs",reports:"Signalements",contracts:"Contrats & Facturation",stats:"Statistiques",settings:"Paramètres",instance:"Fiche de l'instance"}[page]}</h1>
+            <h1 className="page-title">{{dashboard:"Vue d'ensemble",restaurants:"Restaurants",users:"Utilisateurs",reports:"Signalements",billing:"Abonnements et paiements",contracts:"Contrats & Facturation",stats:"Statistiques",settings:"Paramètres",instance:"Fiche de l'instance"}[page]}</h1>
             <AdminClock/>
           </div>
           <div style={{display:"flex",alignItems:"center",gap:12}}>
@@ -755,6 +758,10 @@ export default function AdminDashboard() {
             </div>
           )}
 
+          {page==="billing"&&(
+            <div className="fade-in"><BillingAdmin get={get} post={post} patch={patch} del={del} showToast={showToast}/></div>
+          )}
+
           {page==="settings"&&(
             <div className="fade-in">
               <div className="settings-grid">
@@ -1074,5 +1081,6 @@ const CSS = `
     .kpi-row{grid-template-columns:1fr;}
     .info-grid2{grid-template-columns:1fr;}
   }
+  ${BILLING_ADMIN_CSS}
   ${TOUCH_CSS}
 `;

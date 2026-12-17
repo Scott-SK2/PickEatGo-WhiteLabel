@@ -45,6 +45,15 @@ def bank_service_state():
     return {"configured": not missing, "environment": ponto.config()["env"], "missing": missing, "hints": ponto.setup_hints(), "signature": ponto.signature_enabled(),
             "redirect_uri": ponto.config()["redirect_uri"], "connections": BankConnection.objects.count()}
 
+def payments_service_state(restaurant=None):
+    """État de Stripe pour la fiche d'instance (jamais la clé elle-même)."""
+    from apps.billing import gateway
+    from apps.billing.models import OrderPayment, PaymentAccount
+    account = PaymentAccount.objects.filter(restaurant=restaurant).first() if restaurant else None
+    return {"configured": gateway.is_configured(), "mode": gateway.mode(), "webhook": bool(gateway.config()["webhook_secrets"]),
+            "account_ready": bool(account and account.ready), "paid_orders": OrderPayment.objects.filter(status=OrderPayment.PAID).count()}
+
+
 STARTED_AT = datetime.now(dt_timezone.utc)
 CACHE_SECONDS = 60
 
@@ -242,7 +251,7 @@ class InstanceInfoView(APIView):
         db = settings.DATABASES.get("default", {})
         from apps.orders.models import Order
         from apps.accounts.models import User
-        orders = Order.objects.exclude(status=Order.CANCELLED)
+        orders = Order.objects.exclude(status=Order.CANCELLED).exclude(payment_status__in=Order.NEVER_PAID)
         if restaurant:
             orders = orders.filter(restaurant=restaurant)
         revenue = sum((o.total_price for o in orders.filter(status=Order.PICKED_UP).only("total_price")), 0)
@@ -281,6 +290,7 @@ class InstanceInfoView(APIView):
                 "email_from": getattr(settings, "DEFAULT_FROM_EMAIL", ""),
                 "email": email_config(),          # serveur, port, chiffrement — aucun secret
                 "bank": bank_service_state(),     # connexion bancaire Ponto : activée ? réglages manquants ?
+                "payments": payments_service_state(restaurant),     # Stripe : configuré ? test ou réel ?
                 "push": bool(getattr(settings, "VAPID_PUBLIC_KEY", "") and getattr(settings, "VAPID_PRIVATE_KEY", "")),
                 "push_contact": getattr(settings, "VAPID_ADMIN_EMAIL", ""),
             },

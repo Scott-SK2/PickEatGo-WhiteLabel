@@ -26,6 +26,7 @@ valide les restaurants et gère les contrats. L'**édition Marque Blanche** livr
 | [13 · Mon application](13-guide-mon-application.md) | Restaurateurs licenciés | Identité, icônes, coordonnées et réseaux, textes légaux, lien et QR code, état de publication |
 | [14 · Comptabilité](14-comptabilite.md) | Restaurateurs, éditeur | TVA, rapport comptable PDF, envoi mensuel au comptable |
 | [15 · Connexion bancaire](15-connexion-bancaire.md) | Restaurateurs, éditeur | Relier le compte bancaire par Ponto : mise en place, bac à sable, passage en réel, sécurité, API |
+| [16 · Paiement par carte et abonnements](16-paiements-abonnements.md) | Restaurateurs, éditeur | Stripe : paiement des commandes, abonnement mensuel, back office, mise en place, sécurité |
 | [Modèles légaux](modeles-legaux.md) | Restaurateurs licenciés | Mentions légales, conditions de commande et politique de confidentialité à compléter |
 
 Conventions : les chemins sont donnés depuis la racine du dépôt ; les routes API sont

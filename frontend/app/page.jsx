@@ -9,6 +9,7 @@ const PAGES = ["home", "search", "restaurant", "publicPage", "cart", "confirm", 
                "menu", "about", "legal"];      // mode mono-restaurant : /#menu (carte), /#about (à propos), /#legal
 /** Clé localStorage : panier, restaurant ouvert et choix du client (survivent au rechargement). */
 const SESSION_KEY = "pickeatgo_session";
+const PAY_PENDING_KEY = "pickeatgo_pay_pending";      // commande partie en paiement par carte (contexte pour le retour)
 // Force client-only rendering to avoid hydration mismatch
 // This is needed because page state changes between SSR and client
 import { useRestaurants, useCreateOrder } from "../lib/hooks";
@@ -157,6 +158,9 @@ export default function PickEatGoClient() {
   const [selectedSlot, setSelectedSlot] = useState("");
   const [note, setNote]             = useState("");
   const [cartError, setCartError]   = useState("");
+  const [payOnline, setPayOnline]   = useState(true);      // payer par carte maintenant (quand le restaurant laisse le choix)
+  const [payCheck, setPayCheck]     = useState("");        // message plein écran pendant la vérification d'un paiement
+  const [trackedPaid, setTrackedPaid] = useState(false);   // la commande suivie a été payée en ligne
   // Persistance de la commande en cours dans localStorage
   const [orderNum, setOrderNum]     = useState(() => {
     if (typeof window === "undefined") return null;
@@ -200,6 +204,7 @@ export default function PickEatGoClient() {
     const savedSlot  = localStorage.getItem("pickeatgo_order_slot");
     const savedType  = localStorage.getItem("pickeatgo_order_type");
     if (savedType)  setTrackedType(savedType);
+    if (localStorage.getItem("pickeatgo_order_paid")) setTrackedPaid(true);
     const savedResto = localStorage.getItem("pickeatgo_order_resto");
     const savedId    = localStorage.getItem("pickeatgo_order_id");
     if (savedSlot)  setSelectedSlot(savedSlot);
@@ -288,6 +293,7 @@ export default function PickEatGoClient() {
     localStorage.removeItem("pickeatgo_order_resto");
     localStorage.removeItem("pickeatgo_order_slot");
     localStorage.removeItem("pickeatgo_order_type");
+    localStorage.removeItem("pickeatgo_order_paid");
   };
 
   const cancelMyOrder = async () => {
@@ -331,6 +337,7 @@ export default function PickEatGoClient() {
         return;
       }
       if (order.order_type) setTrackedType(order.order_type);
+      if (order.payment_status === "payee" || order.payment_status === "remboursee") setTrackedPaid(true);
       if (order.status === "recuperee") {
         setLastOrderId(currentOrderId);
         setOrderStep(order.order_type === "livraison" ? 4 : 3);
@@ -536,9 +543,38 @@ export default function PickEatGoClient() {
     setCart(prev => prev.map(i => i.key === key ? {...i, qty: Math.max(0, i.qty + delta)} : i).filter(i => i.qty > 0));
 
   const [placing, setPlacing] = useState(false);            // anti double-tap sur « Commander »
+  // Paiement par carte : proposé par le restaurant ? obligatoire ? (les très petits montants se règlent au retrait)
+  const payOption = activeRest?.online_payment || { enabled: false, required: false };
+
+  /** La commande est passée (et payée, le cas échéant) : on vide le panier et on ouvre le suivi. */
+  const startTracking = (order, restoName, slot, type) => {
+    const paid = order.payment_status === "payee";
+    setPromo(""); setPromoInfo(null);
+    setCart([]); setCartRestId(null); setNote("");     // commande envoyée : le panier repart à vide
+    setOrderNum(order.number);
+    setCurrentOrderId(order.id);
+    setOrderStep(0);
+    setOrderCancelled(false); setOrderRetrieved(false);
+    // Persiste dans localStorage pour survie au refresh
+    localStorage.setItem("pickeatgo_order_num",  order.number);
+    localStorage.setItem("pickeatgo_order_id",   order.id);
+    localStorage.setItem("pickeatgo_order_step", "0");
+    localStorage.setItem("pickeatgo_order_resto", restoName || "");
+    localStorage.setItem("pickeatgo_order_slot",  slot);
+    localStorage.setItem("pickeatgo_order_type",  type);
+    if (paid) localStorage.setItem("pickeatgo_order_paid", "1"); else localStorage.removeItem("pickeatgo_order_paid");
+    setTrackedPaid(paid);
+    setSelectedSlot(slot);
+    setTrackedType(type);
+    setOrderRestaurantName(restoName || "");
+    setLastOrderId(order.id);
+    setPage("confirm");
+  };
+
   const placeOrder = async () => {
     if (!user || !activeRest?._apiId || cart.length === 0 || placing) return;
     setCartError(""); setPlacing(true);
+    let leaving = false;
     try {
       const today = todayLocalISO();                          // date du restaurant (toISOString donnait la veille entre 0 h et 2 h)
       const result = await createOrder({
@@ -548,32 +584,69 @@ export default function PickEatGoClient() {
         pickup_date: today,
         note,
         promo_code: promoInfo?.code || "",
+        pay_online: payOption.enabled && (payOption.required || payOnline),
         delivery_address: orderType === "livraison" ? deliveryAddress.trim() : "",
         delivery_postcode: orderType === "livraison" ? deliveryPostcode.trim() : "",
         items: cart.map(i => ({ menu_item_id: i.id, qty: i.qty, options: (i.opts || []).map(o => o.id).filter(id => id != null) })),
       });
-      setPromo(""); setPromoInfo(null);
-      setCart([]); setCartRestId(null); setNote("");     // commande envoyée : le panier repart à vide
-      setOrderNum(result.number);
-      setCurrentOrderId(result.id);
-      setOrderStep(0);
-      // Persiste dans localStorage pour survie au refresh
-      localStorage.setItem("pickeatgo_order_num",  result.number);
-      localStorage.setItem("pickeatgo_order_id",   result.id);
-      localStorage.setItem("pickeatgo_order_step", "0");
-      localStorage.setItem("pickeatgo_order_resto", activeRest?.name || "");
-      localStorage.setItem("pickeatgo_order_slot",  selectedSlot);
-      localStorage.setItem("pickeatgo_order_type",  orderType);
-      setTrackedType(orderType);
-      setOrderRestaurantName(activeRest?.name || "");
-      setLastOrderId(result.id);
-      setPage("confirm");
+      if (result.payment_url) {
+        // Paiement par carte : le panier est conservé tant que le paiement n'est pas confirmé
+        try { localStorage.setItem(PAY_PENDING_KEY, JSON.stringify({ id: result.id, resto: activeRest?.name || "", slot: selectedSlot, type: orderType })); } catch {}
+        leaving = true;
+        window.location.href = result.payment_url;
+        return;
+      }
+      startTracking(result, activeRest?.name, selectedSlot, orderType);
     } catch (err) {
       const d = err && err.data;                              // erreurs de champ de l'API → texte sans le nom technique du champ
       const msg = d && typeof d === "object" && !Array.isArray(d) && Object.keys(d).length ? Object.values(d).flat().join(" ") : (err.message || "");
       setCartError(msg || "Une erreur est survenue. Veuillez réessayer.");
-    } finally { setPlacing(false); }
+    } finally { if (!leaving) setPlacing(false); }
   };
+
+  // Retour de la page de paiement (?commande=…&paiement=ok|annule) : le serveur vérifie auprès de Stripe avant d'ouvrir le suivi
+  const payReturnDone = useRef(false);
+  useEffect(() => {
+    if (payReturnDone.current) return;
+    const q = new URLSearchParams(window.location.search);
+    const orderId = q.get("commande"), outcome = q.get("paiement");
+    let ctx = {};
+    try { ctx = JSON.parse(localStorage.getItem(PAY_PENDING_KEY) || "{}") || {}; } catch {}
+    const forget = () => { try { localStorage.removeItem(PAY_PENDING_KEY); } catch {} };
+    const backToCart = (message) => { setPayCheck(""); setCartError(message); setPage("cart"); };
+    const done = (order) => {
+      forget();
+      setPayCheck("");
+      startTracking(order, order.restaurant_name || ctx.resto, String(order.pickup_slot || ctx.slot || "").slice(0, 5), order.order_type || ctx.type || "emporter");
+    };
+    payReturnDone.current = true;
+    if (!orderId || !outcome) {
+      // Revenu sans le lien de retour (onglet de paiement fermé, application rouverte) : on regarde où en est le paiement
+      if (ctx.id) orderApi.confirmPayment(ctx.id).then(r => { if (r.payment === "paid") done(r.order); else if (r.payment === "cancelled") forget(); }).catch(() => {});
+      return;
+    }
+    window.history.replaceState(null, "", window.location.pathname);
+    (async () => {
+      setPayCheck(outcome === "ok" ? "Vérification de votre paiement…" : "Annulation du paiement…");
+      try {
+        if (outcome !== "ok") {
+          const r = await orderApi.abandonPayment(orderId);
+          if (r.payment === "paid") return done(r.order);
+          forget();
+          return backToCart("Paiement annulé : rien n'a été débité. Votre panier est conservé.");
+        }
+        for (let attempt = 0; attempt < 8; attempt++) {           // certaines banques confirment avec quelques secondes de retard
+          const r = await orderApi.confirmPayment(orderId);
+          if (r.payment === "paid") return done(r.order);
+          if (r.payment === "cancelled") { forget(); return backToCart("Le paiement n'a pas abouti : rien n'a été débité. Votre panier est conservé."); }
+          await new Promise(res => setTimeout(res, 2000));
+        }
+        backToCart("Votre paiement est encore en cours de validation. S'il est accepté, la commande partira automatiquement et vous recevrez un e-mail. Ne repayez pas tout de suite.");
+      } catch (err) {
+        backToCart(err?.status === 401 ? "Reconnectez-vous pour retrouver votre commande." : (err?.message || "La vérification du paiement n'a pas abouti. S'il a été accepté, la commande partira automatiquement."));
+      }
+    })();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Charge les avis réels quand on ouvre la page publique d'un restaurant
   useEffect(() => {
@@ -1292,6 +1365,28 @@ export default function PickEatGoClient() {
                 <div className="cs-row total"><span>Total</span><span>{cartTotal.toFixed(2)} €</span></div>
               </div>
 
+              {payOption.enabled && cartTotal >= 0.5 && (
+                <div className="pay-choice" data-pay-choice>
+                  <div className="cart-section-title" style={{marginTop:0}}>Paiement</div>
+                  {payOption.required ? (
+                    <p className="pay-note">💳 Paiement sécurisé par carte à la commande. Vous serez redirigé vers la page de paiement, puis ramené ici.</p>
+                  ) : (
+                    <>
+                      <div className="pay-options" role="radiogroup" aria-label="Mode de paiement">
+                        <button type="button" role="radio" aria-checked={payOnline} className={`pay-opt ${payOnline ? "active" : ""}`} onClick={() => setPayOnline(true)}>💳 Payer maintenant par carte</button>
+                        <button type="button" role="radio" aria-checked={!payOnline} className={`pay-opt ${!payOnline ? "active" : ""}`} onClick={() => setPayOnline(false)}>💶 Payer {orderType === "livraison" ? "à la livraison" : "au retrait"}</button>
+                      </div>
+                      {payOnline && <p className="pay-note">Paiement sécurisé : vous serez redirigé vers la page de paiement, puis ramené ici.</p>}
+                    </>
+                  )}
+                </div>
+              )}
+              {activeRest?.ordering_suspended && (
+                <div style={{background:"#FFFBEB",border:"1px solid #FDE68A",borderRadius:10,padding:"10px 14px",marginBottom:10,color:"#92400E",fontSize:13,fontWeight:600}}>
+                  Les commandes en ligne sont momentanément indisponibles pour ce restaurant. Contactez-le directement.
+                </div>
+              )}
+
               {cartError && (
                 <div style={{background:"#FEF2F2",border:"1px solid #FECACA",borderRadius:10,padding:"10px 14px",marginBottom:10,color:"#DC2626",fontSize:13,fontWeight:600}}>
                   ⚠️ {cartError}
@@ -1303,7 +1398,9 @@ export default function PickEatGoClient() {
                 const outOfWindow = selectedSlot ? cart.filter(c => (c.from && selectedSlot < c.from) || (c.until && selectedSlot > c.until)) : [];
                 const needAddr = orderType === "livraison" && (!deliveryAddress.trim() || !deliveryPostcode.trim() || !!deliveryQuote?.error);
                 const underMin = orderType === "livraison" && parseFloat(activeRest?.delivery_min_order || 0) > orderTotal(cart);
-                const blocked = noSlot || outOfWindow.length > 0 || needAddr || underMin;
+                const suspended = !!activeRest?.ordering_suspended;
+                const blocked = noSlot || outOfWindow.length > 0 || needAddr || underMin || suspended;
+                const byCard = payOption.enabled && (payOption.required || payOnline) && cartTotal >= 0.5;
                 return (
                   <>
                     {outOfWindow.length > 0 && (
@@ -1314,12 +1411,18 @@ export default function PickEatGoClient() {
                     <button className="order-btn" onClick={placeOrder}
                       disabled={blocked || placing}
                       style={blocked ? {opacity:.4,cursor:"not-allowed",boxShadow:"none"} : placing ? {opacity:.7} : {}}>
-                      {placing ? "Envoi de la commande…" : noSlot ? "Aucun horaire disponible" : outOfWindow.length ? "Heure hors créneau d'un plat" : needAddr ? (deliveryQuote?.error ? "Adresse non desservie" : "Adresse et code postal requis") : underMin ? `Minimum ${parseFloat(activeRest?.delivery_min_order).toFixed(2)} € pour la livraison` : `${orderType === "livraison" ? "Livrer vers" : "Commander pour"} ${selectedSlot} · ${cartTotal.toFixed(2)} €`}
+                      {placing ? (byCard ? "Ouverture du paiement…" : "Envoi de la commande…") : suspended ? "Commandes indisponibles" : noSlot ? "Aucun horaire disponible" : outOfWindow.length ? "Heure hors créneau d'un plat" : needAddr ? (deliveryQuote?.error ? "Adresse non desservie" : "Adresse et code postal requis") : underMin ? `Minimum ${parseFloat(activeRest?.delivery_min_order).toFixed(2)} € pour la livraison` : byCard ? `Payer ${cartTotal.toFixed(2)} € · ${orderType === "livraison" ? "livraison vers" : "retrait à"} ${selectedSlot}` : `${orderType === "livraison" ? "Livrer vers" : "Commander pour"} ${selectedSlot} · ${cartTotal.toFixed(2)} €`}
                     </button>
                   </>
                 );
               })()}
             </div>
+          </div>
+        )}
+
+        {payCheck && (
+          <div className="pay-check" role="status" aria-live="polite">
+            <div className="pay-check-box"><div className="pay-check-spin"/><p>{payCheck}</p></div>
           </div>
         )}
 
@@ -1332,6 +1435,7 @@ export default function PickEatGoClient() {
                 <div className="cancelled-icon">❌</div>
                 <h2 className="cancelled-title">Commande annulée</h2>
                 <p className="cancelled-sub">{cancelledByMe ? "Vous avez annulé votre commande" : "Le restaurant a annulé votre commande"} <strong>#{orderNum}</strong>.</p>
+                {trackedPaid && <p className="cancelled-hint" data-refund-note style={{color:"#15803D",fontWeight:700}}>Votre paiement par carte est remboursé intégralement. Il réapparaît sur votre compte sous quelques jours ouvrables.</p>}
                 <p className="cancelled-hint">Si vous avez des questions, contactez directement le restaurant.</p>
                 <div style={{display:"flex",flexDirection:"column",gap:12,marginTop:28}}>
                   <button className="confirm-home-btn" onClick={() => { setPage("home"); setCart([]); setOrderCancelled(false); setOrderNum(null); setOrderStep(0); }}>
@@ -1374,7 +1478,7 @@ export default function PickEatGoClient() {
                   <div className="confirm-checkmark"><Ic n="check" s={32} c="white"/></div>
                   <h2 className="confirm-title">Commande passée !</h2>
                   {orderRestaurantName && <p className="confirm-resto">{orderRestaurantName}</p>}
-                  <p className="confirm-num">N° <strong>#{orderNum}</strong></p>
+                  <p className="confirm-num">N° <strong>#{orderNum}</strong>{trackedPaid && <span className="paid-badge" data-paid-badge>💳 Payée en ligne</span>}</p>
                   <p className="confirm-slot">{trackedType === "livraison" ? "Livraison vers" : "Prête à"} <strong>{selectedSlot}</strong> · {trackedType === "sur_place" ? "Sur place" : trackedType === "livraison" ? "Livraison" : "À emporter"}</p>
                 </div>
                 <div className="confirm-timeline">
@@ -1983,6 +2087,15 @@ const CSS = `
   .confirm-title{font-family:'Sora',sans-serif;font-size:24px;font-weight:800;color:var(--text);margin-bottom:8px;}
   .confirm-resto{font-size:15px;font-weight:700;color:var(--primary);margin-bottom:4px;}
   .confirm-num{font-size:16px;color:var(--text-soft);}
+  .paid-badge{display:inline-block;margin-left:8px;padding:3px 10px;border-radius:999px;background:#DCFCE7;color:#166534;font-size:12px;font-weight:700;vertical-align:middle;white-space:nowrap;}
+  .pay-choice{margin:4px 0 12px;}
+  .pay-options{display:flex;gap:8px;flex-wrap:wrap;}
+  .pay-opt{flex:1 1 150px;min-height:46px;padding:10px 12px;border-radius:12px;border:1.5px solid var(--border);background:#fff;color:var(--text);font-family:inherit;font-size:13px;font-weight:700;cursor:pointer;text-align:center;}
+  .pay-opt.active{border-color:var(--orange,#FF6B2C);background:#FFF7ED;color:#C2410C;}
+  .pay-note{font-size:12px;color:var(--text-soft);line-height:1.5;margin-top:8px;}
+  .pay-check{position:fixed;inset:0;z-index:400;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:24px;}
+  .pay-check-box{background:#fff;border-radius:18px;padding:28px 24px;max-width:340px;width:100%;text-align:center;font-weight:700;color:#1E293B;box-shadow:0 20px 60px rgba(0,0,0,.25);}
+  .pay-check-spin{width:36px;height:36px;margin:0 auto 14px;border:3px solid #E2E8F0;border-top-color:var(--orange,#FF6B2C);border-radius:50%;animation:spin-loader .8s linear infinite;}
   .confirm-slot{font-size:14px;color:var(--text-soft);margin-top:4px;}
   .confirm-timeline{width:100%;background:var(--white);border-radius:var(--radius);padding:24px;box-shadow:var(--shadow);}
   .timeline-step{display:flex;align-items:flex-start;gap:12px;position:relative;margin-bottom:8px;}

@@ -31,3 +31,4 @@ pypdf==5.1.0
 pywebpush==2.0.3
 requests>=2.32.3          # client Ponto Connect (certificat client)
 cryptography>=42          # chiffrement des jetons bancaires
+stripe>=17.1,<18          # paiement par carte et abonnements (bibliothèque officielle)

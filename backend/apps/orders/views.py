@@ -1,5 +1,4 @@
 """orders/views.py"""
-import json
 from datetime import date
 from django.core.exceptions import ValidationError
 from django.http import HttpResponse
@@ -8,7 +7,6 @@ from django.utils import timezone
 from rest_framework import viewsets, permissions, status, mixins
 from rest_framework.decorators import action
 from rest_framework.response import Response
-from rest_framework.renderers import JSONRenderer
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework.filters import OrderingFilter
 from channels.layers import get_channel_layer
@@ -16,23 +14,16 @@ from asgiref.sync import async_to_sync
 from .models import Order, DailyClosure
 from .serializers import OrderSerializer, OrderCreateSerializer, CounterSaleSerializer, DailyClosureSerializer
 from . import reports, accounting
-from apps.menus.stock import restore_for_order
 from apps.restaurants.access import get_owned_restaurant
-from apps.notifications.push import notify_order_status, notify_new_order
-from apps.notifications import emails
-from .promotions import loyalty_status, validate_promo, release_promo
+from .promotions import loyalty_status, validate_promo
 from .models import PromoCode
 from .serializers import PromoCodeSerializer
 from apps.menus.views import LargePagination
 from apps.tenant.context import scope_by_restaurant, scope_restaurants
 
 
-def order_to_dict(order):
-    """Convertit une commande en dict JSON-sérialisable (sans UUID natifs)."""
-    renderer = JSONRenderer()
-    data = OrderSerializer(order).data
-    # Passe par JSON pour convertir UUID, Decimal, datetime en strings
-    return json.loads(renderer.render(data))
+from . import notify
+from .notify import order_to_dict  # noqa: F401  (ré-exporté : utilisé ailleurs)
 
 
 class OrderViewSet(viewsets.ModelViewSet):
@@ -65,6 +56,7 @@ class OrderViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         user = self.request.user
         qs   = scope_by_restaurant(Order.objects.select_related("client", "restaurant").prefetch_related("items__menu_item"))
+        qs   = qs.exclude(payment_status__in=Order.NEVER_PAID)   # paiement en ligne pas reçu : la commande n'existe pas encore pour les listes
         if user.is_client:
             return qs.filter(client=user)
         if user.is_restaurateur:
@@ -73,27 +65,35 @@ class OrderViewSet(viewsets.ModelViewSet):
             return qs
         return qs.none()
 
-    def perform_create(self, serializer):
-        order = serializer.save()
+    def list(self, request, *args, **kwargs):
+        # Filet de sécurité : un paiement terminé dont la notification Stripe se serait perdue est rattrapé ici
         try:
-            self._notify_restaurant(order, "new_order")
+            from apps.billing import services as billing
+            billing.reconcile_stale_payments()
         except Exception as e:
-            print(f"[WS] Erreur notification new_order: {e}")
-        try:
-            notify_new_order(order)          # push vers les appareils du restaurateur
-        except Exception as e:
-            print(f"[Push] Erreur new_order: {e}")
-        try:
-            emails.order_confirmation(order)  # récapitulatif e-mail au client
-        except Exception as e:
-            print(f"[Mail] Erreur confirmation: {e}")
+            print(f"[Paiement] Rattrapage impossible : {e}")
+        return super().list(request, *args, **kwargs)
 
     def create(self, request, *args, **kwargs):
+        from apps.billing import services as billing
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        self.perform_create(serializer)
-        order = serializer.instance
-        return Response(OrderSerializer(order).data, status=status.HTTP_201_CREATED)
+        order = serializer.save()
+        data = None
+        if order.payment_status == Order.PAY_PENDING:
+            # Paiement par carte : le client part payer chez Stripe ; le restaurant sera prévenu à la réception du paiement
+            try:
+                payment_url = billing.start_order_payment(order)
+            except billing.BillingError as exc:
+                with transaction.atomic():
+                    notify.cancel_order(order, user=request.user)
+                    order.payment_status = Order.PAY_ABANDONED
+                    order.save(update_fields=["payment_status"])
+                return Response({"detail": str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
+            data = {**OrderSerializer(order).data, "payment_url": payment_url}
+        else:
+            notify.announce_new_order(order)
+        return Response(data or OrderSerializer(order).data, status=status.HTTP_201_CREATED)
 
     @action(detail=True, methods=["patch"], url_path="advance")
     @transaction.atomic
@@ -112,7 +112,7 @@ class OrderViewSet(viewsets.ModelViewSet):
             return Response({"detail": "Cette commande ne peut plus avancer."}, status=status.HTTP_400_BAD_REQUEST)
         # Mode de paiement renseigné à la remise de la commande (espèces / carte / en ligne)
         payment = request.data.get("payment_method")
-        if payment in dict(Order.PAYMENT_CHOICES):
+        if payment in dict(Order.PAYMENT_CHOICES) and order.payment_status != Order.PAY_PAID:
             order.payment_method = payment
             order.save(update_fields=["payment_method"])
         # Employé (PIN) qui traite l'étape — conservé sur la commande (dernier intervenant)
@@ -147,15 +147,26 @@ class OrderViewSet(viewsets.ModelViewSet):
                 return Response({"detail": "Vous ne pouvez plus annuler cette commande."}, status=status.HTTP_400_BAD_REQUEST)
         if order.status in [Order.READY, Order.DELIVERING, Order.PICKED_UP, Order.CANCELLED]:
             return Response({"detail": "Impossible d'annuler cette commande."}, status=status.HTTP_400_BAD_REQUEST)
-        order.status = Order.CANCELLED
-        order.save(update_fields=["status", "updated_at"])
-        restore_for_order(order, user=request.user)   # remet en stock ce qui avait été réservé
-        release_promo(order)                           # rend l'utilisation du code promo
+        from apps.billing import services as billing
+        was_pending = order.payment_status == Order.PAY_PENDING
+        refunded = False
         try:
-            self._notify_all(order, "status_update")
-        except Exception as e:
-            print(f"[WS] Erreur notification cancel: {e}")
-        return Response({"status": order.status})
+            if was_pending:
+                billing.abandon_order_payment(order)      # ferme la page de paiement ; rien n'a été débité
+            elif order.payment_status == Order.PAY_PAID:
+                billing.refund_order(order)               # remboursement intégral sur la carte du client
+                refunded = True
+        except billing.BillingError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
+        order.refresh_from_db(fields=["status", "payment_status", "payment_method"])
+        if order.status != Order.CANCELLED:
+            notify.cancel_order(order, user=request.user)   # stock et code promo rendus
+        if not was_pending:                                 # une commande jamais payée n'a jamais été annoncée
+            try:
+                self._notify_all(order, "status_update")
+            except Exception as e:
+                print(f"[WS] Erreur notification cancel: {e}")
+        return Response({"status": order.status, "payment_status": order.payment_status, "refunded": refunded})
 
     # ── Gestion : vente comptoir, ventes, statistiques ────────────────────────
     def _restaurant_or_403(self, request, restaurant_id):
@@ -417,43 +428,12 @@ class OrderViewSet(viewsets.ModelViewSet):
         return Response({"reviews": data, "count": n, "average": avg, "distribution": dist,
                          "unanswered": sum(1 for d in data if d["comment"] and not d["owner_reply"])})
 
-    # ── WebSocket helpers ──────────────────────────────────────────────────────
+    # ── Annonces (WebSocket, push, e-mails) : voir orders/notify.py ──────────────
     def _notify_restaurant(self, order, event_type):
-        channel_layer = get_channel_layer()
-        group_name = f"restaurant_{order.restaurant_id}"
-        async_to_sync(channel_layer.group_send)(group_name, {
-            "type":  "order.event",
-            "event": event_type,
-            "order": order_to_dict(order),
-        })
+        notify.notify_restaurant(order, event_type)
 
     def _notify_all(self, order, event_type):
-        """WebSocket (restaurant + client) puis notification push : chaque canal est indépendant."""
-        try:
-            self._notify_restaurant(order, event_type)
-        except Exception as e:
-            print(f"[WS] Erreur notification restaurant: {e}")
-        if not order.client_id:   # vente comptoir : pas de client à prévenir
-            return
-        try:
-            channel_layer = get_channel_layer()
-            async_to_sync(channel_layer.group_send)(f"client_{order.client_id}", {
-                "type":  "order.event",
-                "event": event_type,
-                "order": order_to_dict(order),
-            })
-        except Exception as e:
-            print(f"[WS] Erreur notification client: {e}")
-        if event_type == "status_update":
-            try:
-                notify_order_status(order)   # push (si le client est abonné)
-            except Exception as e:
-                print(f"[Push] Erreur : {e}")
-            if order.status == Order.READY:
-                try:
-                    emails.order_ready(order)
-                except Exception as e:
-                    print(f"[Mail] Erreur prête : {e}")
+        notify.notify_all(order, event_type)
 
 
 class PromoCodeViewSet(viewsets.ModelViewSet):
