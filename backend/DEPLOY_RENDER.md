@@ -139,3 +139,15 @@ Permet au restaurateur de relier son compte bancaire professionnel (lecture seul
   (`… python manage.py stock_digest ; python manage.py bank_sync`), avec les mêmes variables et Secret Files.
 
 Sans ces réglages, rien ne change : l'onglet « Banque » n'apparaît pas.
+
+## 3 quinquies. Paiement par carte et abonnements Stripe (optionnel)
+
+Procédure complète : `docs/16-paiements-abonnements.md`. En résumé, sur le service web :
+
+- **Variables** : `STRIPE_SECRET_KEY` (clé secrète du compte Stripe de l'éditeur, `sk_test_…` puis `sk_live_…`) et
+  `STRIPE_WEBHOOK_SECRET` (secret de signature des notifications ; plusieurs séparés par une virgule).
+- **Notifications** : dans Stripe, une destination vers `https://<backend>.onrender.com/api/v1/billing/webhook/`,
+  « événements des comptes connectés ». Stripe en accepte 16 par compte.
+- **Tâche quotidienne** : enchaîner `python manage.py billing_sync` à un Cron Job quotidien existant.
+
+Sans ces réglages, rien ne change : les commandes se règlent sur place.

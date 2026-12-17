@@ -294,6 +294,10 @@ export const orderApi = {
 
   create: (data) => api.post("/orders/", data),
 
+  // Paiement par carte : au retour de la page de paiement, le serveur vérifie auprès de Stripe
+  confirmPayment: (id) => api.post(`/billing/orders/${id}/confirm/`, {}),
+  abandonPayment: (id) => api.post(`/billing/orders/${id}/abandon/`, {}),
+
   advance: (id) => api.patch(`/orders/${id}/advance/`, {}),
 
   cancel: (id) => api.patch(`/orders/${id}/cancel/`, {}),

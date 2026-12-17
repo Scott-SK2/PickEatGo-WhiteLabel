@@ -42,7 +42,8 @@ INSTALLED_APPS = [
     "apps.menus",
     "apps.orders",
     "apps.notifications",
-    "apps.banking",         # connexion bancaire du restaurateur (Ponto Connect)
+    "apps.banking",
+    "apps.billing",         # connexion bancaire du restaurateur (Ponto Connect)
     "apps.tenant",          # édition Marque Blanche : mode mono-restaurant, marque de l'application
 ]
 
@@ -101,7 +102,7 @@ REST_FRAMEWORK = {
     # mobile partagent ce compteur, et l'application recharge les horaires toute seule : 100/heure bloquait à l'heure de
     # pointe. auth : connexion, inscription et nouveau mot de passe gardent leur propre plafond de 100/heure, pour que
     # le relèvement de la limite générale ne facilite pas les essais de mots de passe.
-    "DEFAULT_THROTTLE_RATES": {"anon": "600/hour", "user": "1000/hour", "auth": "100/hour", "password_reset": "5/hour", "pin_unlock": "30/min", "email_test": "20/hour", "bank_sync": "20/hour"},
+    "DEFAULT_THROTTLE_RATES": {"anon": "600/hour", "user": "1000/hour", "auth": "100/hour", "password_reset": "5/hour", "pin_unlock": "30/min", "email_test": "20/hour", "bank_sync": "20/hour", "billing_action": "30/hour"},
 }
 
 SIMPLE_JWT = {
@@ -221,6 +222,14 @@ PONTO_SIGNATURE_CERT_ID        = env("PONTO_SIGNATURE_CERT_ID", default="")     
 PONTO_SIGNATURE_KEY_PATH       = env("PONTO_SIGNATURE_KEY_PATH", default="")         # clé privée de signature (PEM)
 PONTO_SIGNATURE_KEY_PASSPHRASE = env("PONTO_SIGNATURE_KEY_PASSPHRASE", default="")
 BANK_TOKEN_KEY       = env("BANK_TOKEN_KEY", default="")         # clé de chiffrement des jetons bancaires (défaut : dérivée de SECRET_KEY)
+
+# ── Paiements (Stripe) ────────────────────────────────────────────────────────
+# Clé secrète du compte Stripe de l'éditeur : sk_test_… pour les essais, sk_live_… en réel. Sans elle, ni paiement par
+# carte ni abonnement par carte ne sont proposés. Voir docs/16-paiements-abonnements.md.
+STRIPE_SECRET_KEY     = env("STRIPE_SECRET_KEY", default="")
+STRIPE_WEBHOOK_SECRET = env("STRIPE_WEBHOOK_SECRET", default="")   # secret(s) de signature des notifications, séparés par une virgule
+STRIPE_COUNTRY        = env("STRIPE_COUNTRY", default="BE")        # pays des comptes de paiement créés pour les restaurants
+STRIPE_API_BASE       = env("STRIPE_API_BASE", default="")         # essais locaux uniquement (faux Stripe)
 
 # ── Notifications push (Web Push / VAPID) ─────────────────────────────────────
 # Clés générées par `python manage.py generate_vapid_keys`. Sans clés, le push est désactivé.

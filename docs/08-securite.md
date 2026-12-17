@@ -49,6 +49,9 @@ Règles d'application côté serveur :
 - Le jeton de réinitialisation est retiré de l'URL du navigateur après lecture.
 - La déconnexion n'efface que la session ; les préférences de l'appareil (impression,
   panier) sont conservées.
+- Paiement par carte (optionnel, [document 16](16-paiements-abonnements.md)) : aucune donnée de carte ne passe par
+  l'application (page de paiement de Stripe) ; l'argent des commandes va directement sur le compte du restaurant ;
+  notifications de Stripe vérifiées par signature ; tout état est relu chez Stripe avant d'être enregistré.
 - Données bancaires (optionnel, [document 15](15-connexion-bancaire.md)) : accès en lecture seule par Ponto,
   réservé au titulaire du restaurant ; jetons chiffrés en base ; échanges avec Ponto par certificat client ;
   données effacées à la déconnexion ; actualisation manuelle limitée à 20 par heure.

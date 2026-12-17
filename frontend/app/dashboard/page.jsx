@@ -14,6 +14,7 @@ import { openState, localNow } from "../../lib/hours";
 import { API, get, post, patch, put, del, upload, money, todayISO, Ic, STATUS_CONFIG, TYPE_LABELS, PAYMENT_LABELS, UNIT_LABELS, nextStep, payStep, statusLabel } from "./shared";
 import { StockPage, CustomersPage, CounterSaleModal, NotificationsPanel, ActivityChart, PaymentChooser, AccountingCard } from "./management";
 import MyAppCard from "./myapp";
+import { useBilling, SubscriptionBanner, PaymentsCard, SubscriptionCard, BILLING_CSS } from "./billing";
 import { useBrand } from "../../lib/BrandContext";
 
 // Types de cuisine proposés (mode mono-restaurant : la cuisine se modifie depuis « Profil restaurant »)
@@ -592,6 +593,7 @@ export default function RestaurantDashboard() {
 
   const toastTimer = useRef(null);
   const showToast = useCallback((msg,type="success") => { setToast({msg,type}); clearTimeout(toastTimer.current); toastTimer.current=setTimeout(()=>setToast(null),Math.min(9000,Math.max(3000,String(msg||"").length*65))); },[]);   // un message long reste lisible plus longtemps
+  const [billing,setBilling] = useBilling(restaurant, showToast, ()=>setPage("settings"));     // paiement par carte et abonnement
 
   // Maintien en éveil du serveur tant que le tableau de bord est ouvert (évite un redémarrage lent à la première action)
   useEffect(()=>{const ping=()=>fetch(`${API}/health/`,{cache:"no-store"}).catch(()=>{});const t=setInterval(ping,8*60*1000);return()=>clearInterval(t);},[]);
@@ -685,7 +687,9 @@ export default function RestaurantDashboard() {
     finally{setAdvancingId(null);}
   };
   const cancelOrder = async(id)=>{
-    try { await patch(`/orders/${id}/cancel/`,{}); setOrders(p=>p.map(o=>o.id===id?{...o,status:"annulee"}:o)); showToast("Commande annulée"); loadMenu(); bump(); }
+    const paid = orders.find(o=>o.id===id)?.payment_status==="payee";
+    if(paid && !window.confirm("Cette commande a été payée par carte.\n\nL'annuler rembourse intégralement le client. Continuer ?")) return;
+    try { const r=await patch(`/orders/${id}/cancel/`,{}); setOrders(p=>p.map(o=>o.id===id?{...o,status:"annulee",payment_status:r.payment_status??o.payment_status}:o)); showToast(r.refunded?"Commande annulée, client remboursé":"Commande annulée"); loadMenu(); bump(); }
     catch(err){showToast(err.message,"error");}
   };
   const onCounterSaved = (order)=>{ setOrders(p=>[order,...p]); setShowCounter(false); loadMenu(); bump();
@@ -940,6 +944,8 @@ export default function RestaurantDashboard() {
               sub="Une icône « Gestion » sur la tablette de caisse ou le téléphone : ouverture directe sur les commandes, en plein écran, avec les alertes de nouvelle commande."/>
           </div>
 
+          {!staffMode&&<SubscriptionBanner state={billing} onOpen={()=>setPage("settings")}/>}
+
           {/* DASHBOARD */}
           {page==="dashboard"&&(
             <div className="fade-in">
@@ -1026,7 +1032,9 @@ export default function RestaurantDashboard() {
                             <p className="oc-id">#{order.number||order.id}</p>
                             <span className="status-badge" style={{background:sc.bg,color:sc.color}}>{statusLabel(order)}</span>
                             <span className="type-badge">{TYPE_LABELS[order.order_type]||order.order_type}</span>
-                            {order.payment_method&&<span className="type-badge">{PAYMENT_LABELS[order.payment_method]}</span>}
+                            {order.payment_status==="payee"?<span className="type-badge" data-paid style={{background:"#DCFCE7",color:"#166534"}}>💳 Payée en ligne</span>
+                              :order.payment_status==="remboursee"?<span className="type-badge" data-refunded style={{background:"#F1F5F9",color:"#475569"}}>↩ Remboursée</span>
+                              :order.payment_method&&<span className="type-badge">{PAYMENT_LABELS[order.payment_method]}</span>}
                           </div>
                           <p className="oc-client">{order.client_name||"Client"} · ⏱ {String(order.pickup_slot||"—").slice(0,5)}{(order.employee_name||order.created_by_name)?` · par ${order.employee_name||order.created_by_name}`:""}</p>
                         </div>
@@ -1045,7 +1053,7 @@ export default function RestaurantDashboard() {
                         payingOrder===order.id
                           ? <div className="oc-actions" style={{marginTop:12}}><PaymentChooser saving={advancingId===order.id} onPick={(pm)=>advanceOrder(order.id,pm)} onCancel={()=>setPayingOrder(null)}/></div>
                           : <div className="oc-actions">
-                              {nextStep(order).next&&<button className="btn-advance" disabled={advancingId===order.id} onClick={()=>order.status===payStep(order)?setPayingOrder(order.id):advanceOrder(order.id)}>{advancingId===order.id?"…":`${nextStep(order).nextLabel} →`}</button>}
+                              {nextStep(order).next&&<button className="btn-advance" disabled={advancingId===order.id} onClick={()=>order.status===payStep(order)&&order.payment_status!=="payee"?setPayingOrder(order.id):advanceOrder(order.id)}>{advancingId===order.id?"…":`${nextStep(order).nextLabel} →`}</button>}
                               {!["prete","en_livraison"].includes(order.status)&&<button className="btn-cancel" onClick={()=>cancelOrder(order.id)}>Annuler</button>}
                             </div>
                       )}
@@ -1266,6 +1274,8 @@ export default function RestaurantDashboard() {
                 <div style={{gridColumn:"1/-1"}}>
                   <AccountingCard restaurant={restaurant} setRestaurant={setRestaurant} showToast={showToast}/>
                 </div>
+                {!staffMode&&<div style={{gridColumn:"1/-1"}}><PaymentsCard restaurant={restaurant} state={billing} setState={setBilling} showToast={showToast}/></div>}
+                {!staffMode&&<div style={{gridColumn:"1/-1"}}><SubscriptionCard restaurant={restaurant} state={billing} setState={setBilling} showToast={showToast}/></div>}
                 <div className="card" style={{gridColumn:"1/-1"}}>
                   <TeamCard restaurant={restaurant} employees={employees} setEmployees={setEmployees} showToast={showToast}/>
                   <div className="card" style={{marginTop:16}}>
@@ -1789,6 +1799,7 @@ const CSS = `
   }
   ${INSTALL_CSS}
   ${BANK_CSS}
+  ${BILLING_CSS}
   .ib-dash:not(:empty){margin-bottom:16px;}
   .ib-dash .ib-banner{border-radius:var(--radius);}
   ${TOUCH_CSS}

@@ -83,6 +83,14 @@ class Order(models.Model):
     PAY_ONLINE = "en_ligne"
     PAYMENT_CHOICES = [(PAY_CASH,"Espèces"),(PAY_CARD,"Carte"),(PAY_ONLINE,"En ligne")]
 
+    # Paiement en ligne (Stripe). Vide : commande payée au retrait, comme avant.
+    PAY_PENDING  = "en_attente"     # le client est sur la page de paiement : la commande n'est pas encore transmise au restaurant
+    PAY_PAID     = "payee"
+    PAY_REFUNDED = "remboursee"
+    PAY_ABANDONED = "abandonnee"    # le client n'a pas payé : la commande n'a jamais existé pour le restaurant
+    PAYMENT_STATUS_CHOICES = [(PAY_PENDING,"Paiement en attente"),(PAY_PAID,"Payée en ligne"),(PAY_REFUNDED,"Remboursée"),(PAY_ABANDONED,"Paiement abandonné")]
+    NEVER_PAID = (PAY_PENDING, PAY_ABANDONED)      # à écarter des listes et des statistiques
+
     id          = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     number      = models.CharField(max_length=10, unique=True, editable=False)  # ex: #4521
     client      = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL,
@@ -106,6 +114,7 @@ class Order(models.Model):
     delivery_fee     = models.DecimalField(max_digits=6, decimal_places=2, default=Decimal("0"))
     # Gestion : mode de paiement (renseigné à l'encaissement) et auteur d'une vente comptoir
     payment_method = models.CharField(max_length=20, choices=PAYMENT_CHOICES, blank=True, default="")
+    payment_status = models.CharField(max_length=12, choices=PAYMENT_STATUS_CHOICES, blank=True, default="", db_index=True)
     created_by  = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
                                     related_name="recorded_orders", help_text="Compte connecté ayant encaissé (vente comptoir)")
     employee    = models.ForeignKey("restaurants.Employee", on_delete=models.SET_NULL, null=True, blank=True,
@@ -151,7 +160,7 @@ class Order(models.Model):
 
     @property
     def can_advance(self):
-        return self.status not in [self.PICKED_UP, self.CANCELLED]
+        return self.status not in [self.PICKED_UP, self.CANCELLED] and self.payment_status != self.PAY_PENDING
 
     TRANSITIONS = {
         NEW: CONFIRMED, CONFIRMED: COOKING, COOKING: READY, READY: PICKED_UP, DELIVERING: PICKED_UP,

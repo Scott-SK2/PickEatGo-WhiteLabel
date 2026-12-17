@@ -124,7 +124,7 @@ def accounting_report(restaurant, d_from, d_to):
                              "cash": str(c.total_cash), "card": str(c.total_card), "online": str(c.total_online), "total": str(c.total),
                              "sales_total": str(_q(computed)), "gap": str(_q(computed - c.total)), "note": c.note})
 
-    cancelled = Order.objects.filter(restaurant=restaurant, status=Order.CANCELLED, created_at__date__gte=d_from, created_at__date__lte=d_to).count()
+    cancelled = Order.objects.filter(restaurant=restaurant, status=Order.CANCELLED, created_at__date__gte=d_from, created_at__date__lte=d_to).exclude(payment_status=Order.PAY_ABANDONED).count()
     money = lambda v: str(_q(v))   # noqa: E731
     return {
         "from": d_from.isoformat(), "to": d_to.isoformat(), "label": period_label(d_from, d_to),

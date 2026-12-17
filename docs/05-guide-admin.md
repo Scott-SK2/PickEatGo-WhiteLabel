@@ -4,6 +4,12 @@ La console est accessible à `/admin` avec un compte de rôle admin (création :
 02 · Installation). L'interface d'administration Django reste disponible sur l'API à
 `/admin/` pour les opérations exceptionnelles.
 
+## Abonnements (back office)
+
+Réglages d'activation (paiement par carte autorisé, abonnement obligatoire, tolérance, essai), offres, abonnement et
+compte de paiement de chaque restaurant, derniers paiements par carte. Détail :
+[16 · Paiement par carte et abonnements](16-paiements-abonnements.md).
+
 ## Dashboard
 
 Indicateurs globaux (restaurants, utilisateurs, commandes, revenus dus), restaurants en
