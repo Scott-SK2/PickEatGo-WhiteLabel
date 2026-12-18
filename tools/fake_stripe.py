@@ -15,7 +15,7 @@ from urllib.parse import parse_qs, urlencode, urlparse
 HOST = "http://127.0.0.1:9200"
 WEBHOOK_URL = "http://127.0.0.1:8000/api/v1/billing/webhook/"
 WEBHOOK_SECRET = "whsec_local"
-S = {"accounts": {}, "sessions": {}, "subs": {}, "refunds": [], "products": {}, "n": 0, "log": []}
+S = {"accounts": {}, "sessions": {}, "subs": {}, "refunds": [], "products": {}, "prices": {}, "n": 0, "log": []}
 
 
 def nid(prefix):
@@ -83,7 +83,7 @@ class H(BaseHTTPRequestHandler):
     def hosted(self, u, q):
         if u.path == "/control":
             if "reset" in q:
-                S.update(accounts={}, sessions={}, subs={}, refunds=[], products={}, log=[])
+                S.update(accounts={}, sessions={}, subs={}, refunds=[], products={}, prices={}, log=[])
             return self.out(200, {"accounts": S["accounts"], "refunds": S["refunds"], "subs": S["subs"], "products": S["products"],
                                   "sessions": {k: {x: v[x] for x in ("status", "payment_status", "mode", "_account", "amount_total")} for k, v in S["sessions"].items()}, "log": S["log"][-12:]})
         if u.path == "/onboard":
@@ -204,12 +204,21 @@ class H(BaseHTTPRequestHandler):
             sub = S["subs"][m.group(1)]
             if "cancel_at_period_end" in f:
                 sub["cancel_at_period_end"] = f["cancel_at_period_end"] == "true"
-            if "items[0][price_data][unit_amount]" in f:
-                if f.get("items[0][id]") != sub["items"]["data"][0]["id"] or f.get("items[0][price_data][product]") != sub["items"]["data"][0]["price"]["product"]:
-                    return self.err(400, "ligne d'abonnement ou produit inconnu")
-                sub["items"]["data"][0]["price"]["unit_amount"] = int(f["items[0][price_data][unit_amount]"])
+            if "items[0][price_data][product]" in f:      # constaté en mode test le 18/12/2026 : le produit créé par la page de paiement ne se réutilise pas
+                return self.err(400, "The product is not active and cannot be used to create a price.", "resource_missing")
+            if "items[0][price]" in f:
+                if f.get("items[0][id]") != sub["items"]["data"][0]["id"] or f["items[0][price]"] not in S["prices"]:
+                    return self.err(400, "ligne d'abonnement ou prix inconnu", "resource_missing")
+                sub["items"]["data"][0]["price"] = S["prices"][f["items[0][price]"]]
             sub["metadata"].update(meta(f))
             return self.out(200, sub)
+        if u.path == "/v1/prices":
+            if f.get("recurring[interval]") != "month" or not f.get("product_data[name]") or int(f.get("unit_amount") or 0) < 50:
+                return self.err(400, "prix mensuel : montant, intervalle et nom du produit attendus")
+            price = {"id": nid("price"), "object": "price", "active": True, "currency": f.get("currency"), "unit_amount": int(f["unit_amount"]), "product": nid("prod")}
+            S["prices"][price["id"]] = price
+            S["products"][price["product"]] = f["product_data[name]"]
+            return self.out(200, price)
         m = re.fullmatch(r"/v1/products/(prod_\d+)", u.path)
         if m:
             S["products"][m.group(1)] = f.get("name")

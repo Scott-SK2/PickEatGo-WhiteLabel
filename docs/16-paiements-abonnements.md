@@ -11,10 +11,13 @@ L'éditeur ne détient jamais l'argent des commandes : chaque paiement est cré�
 restaurant (« direct charge » de Stripe Connect). Les numéros de carte ne passent pas par l'application : la saisie
 se fait sur la page de paiement de Stripe.
 
-> **État au 17 décembre 2026.** Vérifié par 48 tests automatiques, par le simulateur officiel de Stripe
-> (`stripe-mock`, qui contrôle la forme de chaque appel) et par deux parcours complets dans un navigateur face à un
-> faux Stripe local (57 vérifications). **Pas encore essayé avec un vrai compte Stripe**, même en mode test : c'est
-> l'étape « Mise en place » ci-dessous, à faire d'abord sur l'instance de démonstration.
+> **État au 18 décembre 2026.** Vérifié par 49 tests automatiques, par le simulateur officiel de Stripe
+> (`stripe-mock`) et par deux parcours complets dans un navigateur face à un faux Stripe local.
+> **Essais en mode test de Stripe, sur l'instance de démonstration, par l'éditeur :** inscription du restaurant,
+> paiement, remboursement, abandon, onglet fermé, carte refusée et paiement au choix : réussis ; notifications reçues
+> (réponses 200). Abonnement : souscription réussie ; le changement d'offre était refusé par Stripe et a été
+> corrigé (prix créé explicitement), **à réessayer**, comme la résiliation, les factures et la suspension.
+> **Rien n'a encore été fait en réel.**
 
 Sans clé Stripe, rien ne change : les commandes se règlent sur place comme avant, et l'éditeur peut déjà gérer les
 offres et déclarer les abonnements à la main dans le back office.
@@ -190,7 +193,7 @@ vide, `en_attente`, `payee`, `remboursee` ou `abandonnee`. La fiche publique d'u
 | `backend/apps/orders/notify.py` | Annonce d'une commande (différée jusqu'au paiement) |
 | `frontend/app/page.jsx` | Panier, redirection, retour vérifié |
 | `frontend/app/dashboard/billing.jsx` · `frontend/app/admin/billing.jsx` | Cartes du restaurateur · back office |
-| `backend/tests/test_billing.py` | 48 tests ; 3 de plus face à `stripe-mock` si `STRIPE_MOCK_URL` est défini |
+| `backend/tests/test_billing.py` | 49 tests ; 3 de plus face à `stripe-mock` si `STRIPE_MOCK_URL` est défini |
 
 Non réalisé : relais central des notifications (au-delà de 16 instances), commission de l'éditeur sur chaque
 paiement, TVA de l'abonnement, bridage des fonctions selon l'offre, remboursement partiel.

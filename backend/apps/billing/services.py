@@ -105,6 +105,8 @@ def _explain(exc, fallback):
         return "Le paiement par carte n'est pas activé sur cette application."
     if exc.status in (401, 403):
         return "La clé Stripe de l'application est refusée. Prévenez l'éditeur de l'application."
+    if exc.status and 400 <= exc.status < 500:          # Stripe a compris la demande et la refuse : réessayer n'y changera rien
+        return f"{fallback} Stripe a refusé la demande{f' (référence : {exc.code})' if exc.code else ''}. Prévenez l'éditeur de l'application."
     return f"{fallback} Réessayez dans quelques minutes."
 
 
@@ -441,15 +443,12 @@ def change_plan(restaurant, plan, gw=None):
         item = (((current.get("items") or {}).get("data")) or [None])[0]
         if not item:
             raise BillingError("Abonnement illisible chez Stripe.")
-        price = item.get("price") or {}
-        product = price.get("product")
-        product_id = product.get("id") if isinstance(product, dict) else product
-        data = gw.change_subscription_price(sub.stripe_subscription_id, item["id"], product_id, amount_cents=_cents(plan.price),
-                                            currency=CURRENCY, metadata={"restaurant": str(restaurant.pk), "plan": str(plan.pk)})
-        try:
-            gw.rename_product(product_id, _product_name(restaurant, plan))        # libellé des prochaines factures
-        except StripeGatewayError:
-            pass
+        metadata = {"restaurant": str(restaurant.pk), "plan": str(plan.pk)}
+        # Un prix (et son produit) est créé pour l'occasion, plutôt que de réutiliser le produit que la page de paiement
+        # a créé à la souscription : Stripe a refusé cette réutilisation lors des essais en mode test (18 décembre 2026).
+        price = gw.create_monthly_price(amount_cents=_cents(plan.price), currency=CURRENCY,
+                                        product_name=_product_name(restaurant, plan), metadata=metadata)
+        data = gw.change_subscription_price(sub.stripe_subscription_id, item["id"], price["id"], metadata=metadata)
     except StripeGatewayError as exc:
         log.warning("Abonnement : changement d'offre refusé pour %s : %s", restaurant.pk, exc)
         raise BillingError(_explain(exc, "Le changement d'offre n'a pas abouti."))
