@@ -13,11 +13,12 @@ se fait sur la page de paiement de Stripe.
 
 > **État au 18 décembre 2026.** Vérifié par 49 tests automatiques, par le simulateur officiel de Stripe
 > (`stripe-mock`) et par deux parcours complets dans un navigateur face à un faux Stripe local.
-> **Essais en mode test de Stripe, sur l'instance de démonstration, par l'éditeur :** inscription du restaurant,
-> paiement, remboursement, abandon, onglet fermé, carte refusée et paiement au choix : réussis ; notifications reçues
-> (réponses 200). Abonnement : souscription réussie ; le changement d'offre était refusé par Stripe et a été
-> corrigé (prix créé explicitement), **à réessayer**, comme la résiliation, les factures et la suspension.
-> **Rien n'a encore été fait en réel.**
+> **Essais en mode test de Stripe, sur l'instance de démonstration, par l'éditeur : tous réussis.**
+> Commandes : inscription du restaurant, paiement, remboursement, abandon, onglet fermé, carte refusée, paiement au
+> choix, notifications reçues (réponses 200). Abonnement : souscription, changement d'offre (après correction :
+> Stripe archive le produit créé par la page de paiement, un prix neuf est donc créé), résiliation et reprise,
+> factures, suspension et remise à jour par l'éditeur.
+> **Rien n'a encore été fait en réel** (voir « Passage en réel »).
 
 Sans clé Stripe, rien ne change : les commandes se règlent sur place comme avant, et l'éditeur peut déjà gérer les
 offres et déclarer les abonnements à la main dans le back office.
@@ -50,7 +51,7 @@ offres et déclarer les abonnements à la main dans le back office.
    sur chaque paiement.
 
 **Paramètres → Abonnement** : offre en cours et échéance, offres proposées, « Choisir cette offre » (paiement mensuel
-par carte), « Passer à cette offre » (prorata calculé par Stripe), « Résilier » (actif jusqu'à la fin de la période),
+par carte), « Passer à cette offre » (prorata calculé par Stripe : la différence est reportée sur la facture suivante, sans remboursement sur la carte), « Résilier » (actif jusqu'à la fin de la période),
 « Factures et moyen de paiement ».
 
 Si l'éditeur exige l'abonnement et qu'il n'est plus à jour, un bandeau prévient de la date de suspension. Une fois
