@@ -33,7 +33,7 @@ class FakeStripe:
 
     def __init__(self):
         self.calls = []
-        self.accounts, self.sessions, self.subscriptions, self.refunds, self.products = {}, {}, {}, [], {}
+        self.accounts, self.sessions, self.subscriptions, self.refunds, self.products, self.prices = {}, {}, {}, [], {}, {}
         self.down = False
         self.fail_refund = False
         self.n = 0
@@ -126,16 +126,22 @@ class FakeStripe:
         self._check()
         return [json.loads(json.dumps(s)) for s in self.subscriptions.values() if s["customer"] == customer_id]
 
-    def change_subscription_price(self, subscription_id, item_id, product_id, *, amount_cents, currency, metadata):
+    def create_monthly_price(self, *, amount_cents, currency, product_name, metadata):
         self._check()
-        self.calls.append(("change_price", subscription_id, item_id, product_id, amount_cents))
-        self.subscriptions[subscription_id]["metadata"] = metadata
-        self.subscriptions[subscription_id]["cancel_at_period_end"] = False
-        return self.retrieve_subscription(subscription_id)
+        price = {"id": self._id("price"), "object": "price", "unit_amount": amount_cents, "currency": currency, "product": self._id("prod"), "active": True}
+        self.products[price["product"]] = product_name
+        self.prices[price["id"]] = price
+        self.calls.append(("create_price", amount_cents, product_name))
+        return dict(price)
 
-    def rename_product(self, product_id, name):
-        self.products[product_id] = name
-        return {"id": product_id, "name": name}
+    def change_subscription_price(self, subscription_id, item_id, price_id, *, metadata):
+        self._check()
+        sub = self.subscriptions[subscription_id]
+        assert item_id == sub["items"]["data"][0]["id"] and price_id in self.prices, "ligne et prix existants attendus"
+        sub["items"]["data"][0]["price"] = dict(self.prices[price_id])
+        sub["metadata"] = metadata
+        self.calls.append(("change_price", subscription_id, item_id, price_id))
+        return self.retrieve_subscription(subscription_id)
 
     def set_cancel_at_period_end(self, subscription_id, cancel):
         self._check()
@@ -158,6 +164,7 @@ class FakeStripe:
 def stripe(monkeypatch, settings):
     settings.STRIPE_SECRET_KEY, settings.STRIPE_WEBHOOK_SECRET = "sk_test_cle", WEBHOOK_SECRET
     settings.FRONTEND_URL = "https://resto.example.com"
+    settings.EMAIL_SYNC = True            # e-mails envoyés tout de suite (sinon en arrière-plan : les vérifications seraient aléatoires)
     fake = FakeStripe()
     monkeypatch.setattr(gateway, "get_gateway", lambda: fake)
     return fake
@@ -582,12 +589,29 @@ class TestSubscription:
         premium = Plan.objects.get(name="Premium")
         r = owner.post(f"{BASE}subscription/change/", {"restaurant": str(restaurant.id), "plan": str(premium.id)}, format="json")
         assert r.data["subscription"]["plan"]["name"] == "Premium"
-        assert ("change_price", sub["id"], "si_1", "prod_1", 11900) in stripe.calls and "offre Premium" in stripe.products["prod_1"]
+        created = [c for c in stripe.calls if c[0] == "create_price"]
+        assert len(created) == 1 and created[0][1] == 11900 and "offre Premium" in created[0][2]      # prix et produit neufs, au nom de l'offre
+        price = stripe.subscriptions[sub["id"]]["items"]["data"][0]["price"]
+        assert price["unit_amount"] == 11900 and ("change_price", sub["id"], "si_1", price["id"]) in stripe.calls
+        assert stripe.subscriptions[sub["id"]]["metadata"]["plan"] == str(premium.id)
         r = owner.post(f"{BASE}subscription/cancel/", {"restaurant": str(restaurant.id)}, format="json")
         assert r.data["subscription"]["cancel_at_period_end"] and r.data["subscription"]["is_current"]       # reste actif jusqu'à l'échéance
         r = owner.post(f"{BASE}subscription/resume/", {"restaurant": str(restaurant.id)}, format="json")
         assert not r.data["subscription"]["cancel_at_period_end"]
         assert owner.post(f"{BASE}subscription/portal/", {"restaurant": str(restaurant.id)}, format="json").data["url"] == "https://billing.stripe.test/p/cus_1"
+
+    def test_refusal_by_stripe_is_not_presented_as_a_passing_incident(self, owner, restaurant, stripe, plan, monkeypatch):
+        self._subscribed(owner, restaurant, stripe, plan)
+
+        def refuse(**kw):
+            raise gateway.StripeGatewayError("This product is not active", code="resource_missing", status=400)
+        monkeypatch.setattr(stripe, "create_monthly_price", refuse)
+        r = owner.post(f"{BASE}subscription/change/", {"restaurant": str(restaurant.id), "plan": str(Plan.objects.get(name="Premium").id)}, format="json")
+        assert r.status_code == 502 and "Stripe a refusé la demande (référence : resource_missing)" in r.data["detail"] and "Réessayez" not in r.data["detail"]
+        assert Subscription.objects.get(restaurant=restaurant).plan == plan                     # rien n'a changé
+        stripe.down = True                                                                    # panne passagère : là, on invite à réessayer
+        r = owner.post(f"{BASE}subscription/cancel/", {"restaurant": str(restaurant.id)}, format="json")
+        assert r.status_code == 502 and "Réessayez dans quelques minutes" in r.data["detail"]
 
     def test_actions_need_a_card_subscription(self, owner, restaurant, stripe, plan):
         for action in ("change", "cancel", "resume", "portal"):
@@ -772,11 +796,10 @@ class TestAgainstStripeMock:
         sub = gw.retrieve_subscription("sub_123")
         assert sub["object"] == "subscription" and isinstance(gw.list_subscriptions("cus_123"), list)
         item = sub["items"]["data"][0]
-        product = item["price"]["product"]
-        changed = gw.change_subscription_price("sub_123", item["id"], product if isinstance(product, str) else product["id"],
-                                               amount_cents=11900, currency="eur", metadata={"restaurant": "r-1", "plan": "p-2"})
-        assert changed["object"] == "subscription"
-        assert gw.rename_product("prod_123", "Abonnement — offre Premium")["object"] == "product"
+        price = gw.create_monthly_price(amount_cents=11900, currency="eur", product_name="Abonnement PickEatGo — offre Premium (Burger House)",
+                                        metadata={"restaurant": "r-1", "plan": "p-2"})
+        assert price["object"] == "price"
+        assert gw.change_subscription_price("sub_123", item["id"], price["id"], metadata={"restaurant": "r-1", "plan": "p-2"})["object"] == "subscription"
         assert gw.set_cancel_at_period_end("sub_123", True)["object"] == "subscription"
         assert gw.cancel_subscription("sub_123")["object"] == "subscription"
         assert gw.portal_session("cus_123", "https://resto.example.com/dashboard")["url"]

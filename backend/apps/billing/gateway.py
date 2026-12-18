@@ -146,14 +146,16 @@ class Gateway:
     def list_subscriptions(self, customer_id):
         return self._call(self.client.v1.subscriptions.list, {"customer": customer_id, "status": "all", "limit": 5}).get("data", [])
 
-    def change_subscription_price(self, subscription_id, item_id, product_id, *, amount_cents, currency, metadata):
-        return self._call(self.client.v1.subscriptions.update, subscription_id, {
-            "items": [{"id": item_id, "price_data": {"currency": currency, "unit_amount": amount_cents,
-                                                     "recurring": {"interval": "month"}, "product": product_id}}],
-            "proration_behavior": "create_prorations", "cancel_at_period_end": False, "metadata": metadata})
+    def create_monthly_price(self, *, amount_cents, currency, product_name, metadata):
+        """Prix mensuel et son produit, créés explicitement : ils sont actifs et réutilisables par un abonnement existant."""
+        return self._call(self.client.v1.prices.create, {
+            "currency": currency, "unit_amount": amount_cents, "recurring": {"interval": "month"},
+            "product_data": {"name": product_name[:250], "metadata": metadata}, "metadata": metadata})
 
-    def rename_product(self, product_id, name):
-        return self._call(self.client.v1.products.update, product_id, {"name": name[:250]})
+    def change_subscription_price(self, subscription_id, item_id, price_id, *, metadata):
+        """Remplace le prix de la ligne de l'abonnement ; Stripe calcule le prorata sur la prochaine facture."""
+        return self._call(self.client.v1.subscriptions.update, subscription_id, {
+            "items": [{"id": item_id, "price": price_id}], "proration_behavior": "create_prorations", "metadata": metadata})
 
     def set_cancel_at_period_end(self, subscription_id, cancel):
         return self._call(self.client.v1.subscriptions.update, subscription_id, {"cancel_at_period_end": bool(cancel)})
