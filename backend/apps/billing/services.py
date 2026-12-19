@@ -103,8 +103,10 @@ def onboarding_link(restaurant, gw=None):
 def _explain(exc, fallback):
     if exc.code == "not_configured":
         return "Le paiement par carte n'est pas activé sur cette application."
+    if exc.code in ("hub_unreachable", "hub_error"):
+        return f"{fallback} Le service de paiement ne répond pas pour le moment. Réessayez dans une minute."
     if exc.status in (401, 403):
-        return "La clé Stripe de l'application est refusée. Prévenez l'éditeur de l'application."
+        return "L'accès au service de paiement est refusé (clé ou jeton de l'application). Prévenez l'éditeur de l'application."
     if exc.status and 400 <= exc.status < 500:          # Stripe a compris la demande et la refuse : réessayer n'y changera rien
         return f"{fallback} Stripe a refusé la demande{f' (référence : {exc.code})' if exc.code else ''}. Prévenez l'éditeur de l'application."
     return f"{fallback} Réessayez dans quelques minutes."

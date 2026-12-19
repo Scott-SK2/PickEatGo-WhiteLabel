@@ -18,6 +18,9 @@ se fait sur la page de paiement de Stripe.
 > choix, notifications reçues (réponses 200). Abonnement : souscription, changement d'offre (après correction :
 > Stripe archive le produit créé par la page de paiement, un prix neuf est donc créé), résiliation et reprise,
 > factures, suspension et remise à jour par l'éditeur.
+> **Service de paiement central (19 décembre 2026)** : écrit et vérifié par 21 tests de plus et par un essai à trois
+> programmes séparés (faux Stripe, service central, instance sans clé Stripe). **Pas encore essayé avec le vrai
+> Stripe** : les essais du 18 décembre ont été faits en accès direct. À refaire sur la démonstration après bascule.
 > **Rien n'a encore été fait en réel** (voir « Passage en réel »).
 
 Sans clé Stripe, rien ne change : les commandes se règlent sur place comme avant, et l'éditeur peut déjà gérer les
@@ -76,79 +79,132 @@ la tolérance dépassée, **les commandes en ligne sont suspendues** ; la caisse
 - Déclarer à jour ou suspendre un restaurant abonné par carte arrête d'abord son abonnement chez Stripe.
 - L'éditeur ne voit ni les cartes, ni le détail des versements des restaurants.
 
+## Le service de paiement central
+
+Toutes les instances partagent **un seul service de paiement**, déployé à part (même code, autre mode). Lui seul
+détient la clé Stripe de l'éditeur et reçoit les notifications de Stripe.
+
+```
+Instance A ─┐                                  ┌─ compte connecté du restaurant A
+Instance B ─┼─► Service de paiement central ──► Stripe (compte de l'éditeur)
+Instance C ─┘        ▲ notifications ◄──────────┘─ compte connecté du restaurant B …
+```
+
+| | Accès direct (ancien montage) | Service central |
+|---|---|---|
+| Clé Stripe de l'éditeur | copiée dans chaque instance | à un seul endroit |
+| Notifications Stripe | une adresse par instance (16 au maximum) | une seule adresse pour toutes |
+| Nouveau restaurant | 2 variables + 1 notification à créer dans Stripe | 1 variable sur le service central + 2 sur l'instance |
+| Si une instance est compromise | la clé donne accès à tous les restaurants | son jeton ne donne accès qu'à son restaurant |
+
+Ce que fait le service central :
+
+- **Il exécute les opérations Stripe demandées par les instances**, après avoir vérifié qu'elles portent sur leur
+  propre restaurant. Une instance ne peut ni lire, ni rembourser, ni résilier ce qui appartient à une autre.
+- **Il marque chez Stripe tout ce qu'il crée** au nom de l'instance (`metadata.instance`). C'est ainsi qu'il sait à
+  qui appartient un compte ou un abonnement : il n'a **pas de base de données**.
+- **Il transmet chaque notification de Stripe à l'instance concernée**, signée avec le jeton de cette instance. Si
+  l'instance ne répond pas, il répond en erreur à Stripe, qui renvoie la notification de lui-même.
+
+Ce qu'il faut savoir :
+
+- **Tous les paiements par carte en dépendent.** S'il est arrêté, aucun paiement ne peut démarrer (les commandes
+  réglées sur place continuent). La console de chaque instance l'indique : « Service central injoignable ».
+- **Il ne doit pas dormir** : sur un service Render gratuit, le premier paiement après une pause attendrait près
+  d'une minute. Prévoir un service payant, toujours actif, pour le réel.
+- L'accès direct (`STRIPE_SECRET_KEY` sur l'instance) reste possible ; si les deux sont réglés, le service central
+  est prioritaire.
+
 ## Mise en place (éditeur)
 
-**Aucune clé ne doit circuler par e-mail ou messagerie** : elles vont de Stripe vers Render.
+**Aucune clé ni jeton ne doit circuler par e-mail ou messagerie** : ils vont de Stripe ou de Render vers Render.
 
 ### 1. Compte Stripe de l'éditeur
 
-1. Créer un compte Stripe au nom de l'entreprise : <https://dashboard.stripe.com/register>. Le pays choisi à
-   l'inscription ne se change plus. Les essais sont possibles tout de suite, avant la vérification de l'entreprise.
-2. Rester dans l'**environnement de test** (bac à sable) pour toute la mise en place : clé, notifications, essais.
-3. Activer **Connect** (<https://dashboard.stripe.com/connect>) et compléter le profil de plateforme
-   (<https://dashboard.stripe.com/connect/settings/profile>) : les restaurants encaissent directement leurs clients,
-   l'inscription est hébergée par Stripe, ils ont accès au tableau de bord Stripe complet.
-4. Renseigner l'**image de l'inscription** (<https://dashboard.stripe.com/settings/connect/onboarding-interface>) :
-   nom, icône et couleur. Stripe l'exige pour afficher son formulaire d'inscription aux restaurants.
-5. Activer le **portail client** (Paramètres → Facturation → Portail client), sans quoi « Factures et moyen de
-   paiement » répond que l'espace n'est pas disponible.
-6. Relever la **clé secrète de test** (`sk_test_…`) sur <https://dashboard.stripe.com/apikeys>. La clé réelle (`sk_live_…`) viendra après les essais.
+1. Créer un compte Stripe au nom de l'entreprise : <https://dashboard.stripe.com/register>. Un compte créé par une
+   autre plateforme (Odoo, par exemple) ne convient pas : il ne peut pas utiliser Connect.
+2. Rester dans l'**environnement de test** pour toute la mise en place.
+3. Activer **Connect** (<https://dashboard.stripe.com/connect>) : les restaurants encaissent directement leurs
+   clients, l'inscription est hébergée par Stripe, ils ont accès au tableau de bord Stripe complet.
+4. Renseigner l'**image de l'inscription** (<https://dashboard.stripe.com/settings/connect/onboarding-interface>).
+5. Activer le **portail client** (Paramètres → Facturation → Portail client).
+6. Relever la **clé secrète** (`sk_test_…`, puis `sk_live_…`) sur <https://dashboard.stripe.com/apikeys>.
 
-### 2. Notifications de Stripe (webhooks)
+### 2. Créer le service central sur Render
 
-Dans Stripe (Workbench → Webhooks → « Create an event destination »), créer une destination de type « Webhook
-endpoint » vers `https://<adresse de l'API de l'instance>/api/v1/billing/webhook/`.
+New → **Web Service**, même dépôt que les instances, Root Directory `backend`.
 
-**Format à choisir : « Snapshot »** (et non « Thin », que Stripe propose par défaut). L'application lit le contenu
-complet de l'événement ; avec le format « Thin », les notifications seraient reçues mais ignorées.
+- **Build Command** : la même que pour une instance.
+- **Start Command** (pas de migration : ce service n'a pas de base) :
+  ```
+  uvicorn pickeatgo.asgi:application --host 0.0.0.0 --port $PORT --workers 1 --log-level info --lifespan off
+  ```
+- **Health Check Path** : `/api/v1/health/`
+
+| Variable | Valeur |
+|---|---|
+| `PAYMENT_HUB_MODE` | `true` |
+| `SECRET_KEY` | une longue chaîne aléatoire (bouton « Generate » de Render) |
+| `STRIPE_SECRET_KEY` | la clé secrète de Stripe |
+| `STRIPE_WEBHOOK_SECRET` | le ou les secrets de notification (étape 3), séparés par une virgule |
+| `HUB_INSTANCE_<NOM>` | une variable **par instance** : `<adresse de l'API de l'instance>|<jeton>` |
+
+Exemple : `HUB_INSTANCE_DEMO` = `https://nom-du-resto-api.onrender.com|` suivi d'un jeton d'au moins 32 caractères
+aléatoires. `<NOM>` identifie l'instance chez Stripe : **ne plus le changer ensuite**. Pour rattacher un compte
+Stripe de restaurant créé avant le service central, ajouter un troisième champ : `adresse|jeton|acct_…`.
+
+Vérification : `https://<service central>.onrender.com/api/v1/hub/` affiche le mode de Stripe, le nombre d'instances
+déclarées et les déclarations refusées (jamais un jeton).
+
+Deux services sont à prévoir à terme : un pour les essais (clé de test, instance de démonstration), un pour le réel.
+
+### 3. Notifications de Stripe (une seule fois)
+
+Dans Stripe (Workbench → Webhooks → « Create an event destination »), type « Webhook endpoint », vers
+`https://<service central>.onrender.com/api/v1/hub/webhook/`. **Format « Snapshot »**, et non « Thin ».
 
 | Destination | « Événements de » | Événements |
 |---|---|---|
 | Paiements des commandes | **Comptes connectés** | `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `checkout.session.expired`, `charge.refunded`, `account.updated` |
-| Abonnements *(facultative)* | **Votre compte** | `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid`, `invoice.payment_failed` |
+| Abonnements | **Votre compte** | `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid`, `invoice.payment_failed` |
 
-Chaque destination a son **secret de signature** (`whsec_…`).
+Les secrets de signature (`whsec_…`) vont dans `STRIPE_WEBHOOK_SECRET` du service central. Les destinations créées
+auparavant vers une instance sont à supprimer une fois la bascule faite.
 
-**Limite à connaître :** Stripe accepte **16 destinations par compte**. Chaque instance en consomme une (ou deux avec
-celle des abonnements). La seconde est facultative : l'abonnement est aussi relu au retour du restaurateur et chaque
-jour par `billing_sync`. Au-delà de 16 instances, il faudra un relais central des notifications (non réalisé).
+### 4. Relier une instance
 
-Sans notification, l'application fonctionne quand même : le paiement est vérifié au retour du client, et un paiement
-dont le client a fermé la page est rattrapé dans les deux minutes quand le restaurateur consulte ses commandes.
-
-### 3. Render (service web de l'instance)
+Sur le service web de l'instance, dans Render :
 
 | Variable | Valeur |
 |---|---|
-| `STRIPE_SECRET_KEY` | la clé secrète (`sk_test_…` pour les essais, `sk_live_…` en réel) |
-| `STRIPE_WEBHOOK_SECRET` | le ou les secrets de signature, séparés par une virgule |
-| `STRIPE_COUNTRY` | *(facultatif)* pays des comptes créés pour les restaurants, `BE` par défaut |
+| `PAYMENT_HUB_URL` | `https://<service central>.onrender.com` |
+| `PAYMENT_HUB_TOKEN` | le jeton de cette instance (le même que dans `HUB_INSTANCE_<NOM>`) |
 
-Tâche quotidienne : ajouter `; python manage.py billing_sync` à la commande d'une tâche planifiée existante, avec
-les mêmes variables. Elle relit les abonnements, les comptes de paiement et les paiements restés en attente.
+Puis **retirer** `STRIPE_SECRET_KEY` et `STRIPE_WEBHOOK_SECRET` de l'instance : elle n'en a plus besoin.
+Tâche quotidienne : ajouter `; python manage.py billing_sync` à une tâche planifiée existante, avec ces deux variables.
 
-Après redéploiement : la fiche d'instance affiche « Paiements (Stripe) : mode test », et Console → Abonnements
-indique l'état des notifications.
+Après redéploiement, la console de l'instance indique « service central · mode test » sur la fiche d'instance, et
+« Cette application passe par le service de paiement central » dans Abonnements.
 
-### 4. Essai en mode test, sur la démonstration
+### 5. Essai en mode test, sur la démonstration
 
-1. Tableau de bord → Paramètres → **Activer le paiement par carte** : suivre le formulaire de Stripe (en mode test,
-   Stripe propose des données d'essai).
-2. Commander comme un client et payer avec la carte d'essai `4242 4242 4242 4242`, date future, code au choix.
-3. Vérifier : commande reçue avec « Payée en ligne » ; annulation → remboursement visible dans Stripe.
-4. Paramètres → Abonnement → **Choisir cette offre**, même carte d'essai ; puis changer d'offre, résilier, reprendre.
-5. Console → Abonnements : suspendre, déclarer à jour, cocher « Abonnement obligatoire » et observer le client.
+1. Tableau de bord → Paramètres → **Activer le paiement par carte** (ou vérifier que le compte existant, rattaché
+   par le troisième champ de `HUB_INSTANCE_<NOM>`, est toujours « actif »).
+2. Commander comme un client et payer avec `4242 4242 4242 4242` ; annuler pour vérifier le remboursement.
+3. Payer puis fermer l'onglet : la commande doit arriver quand même (notification transmise par le service central).
+4. Paramètres → Abonnement : souscrire, changer d'offre, résilier, reprendre, factures.
+5. Console → Abonnements : suspendre, déclarer à jour.
 
-Points à vérifier pendant cet essai, que je n'ai pas pu contrôler sans vrai compte : la création du compte du
-restaurant en Belgique, l'affichage de **Bancontact** sur la page de paiement (il s'active dans les moyens de
-paiement de Stripe), et le libellé des factures d'abonnement.
+Un abonnement souscrit avant la bascule ne porte pas la marque de l'instance : le service central ne le reconnaît
+pas. Sur la démonstration, le déclarer à jour à la main puis en souscrire un nouveau.
 
-### 5. Passage en réel
+### 6. Passage en réel
 
-Remplacer `STRIPE_SECRET_KEY` par la clé réelle et recréer les destinations de notification en mode réel (leurs
-secrets changent). Les comptes de test des restaurants ne sont pas repris : chaque restaurateur refait son
-inscription en réel. À régler avant : la **TVA sur l'abonnement** (non calculée par l'application ; Stripe Tax ou
-prix affichés hors TVA, à voir avec le comptable) et les conditions de vente de l'abonnement.
+Créer le service central de production avec la clé réelle (`sk_live_…`) et ses propres destinations de notification
+en mode réel, puis relier l'instance du client (étape 4). Les comptes de test des restaurants ne sont pas repris :
+chaque restaurateur refait son inscription en réel. À régler avant : **Bancontact** activé pour les comptes
+connectés (<https://dashboard.stripe.com/settings/payment_methods/connected_accounts>), la **TVA sur l'abonnement**
+(non calculée par l'application) et les conditions de vente.
 
 ## Fonctionnement et sécurité
 
@@ -162,8 +218,12 @@ prix affichés hors TVA, à voir avec le comptable) et les conditions de vente d
 - **Paiement arrivé après un abandon** : remboursé automatiquement.
 - **Montants** : calculés par le serveur, jamais repris du navigateur. Sous 0,50 € (minimum de Stripe), la commande se
   règle sur place.
-- **Clé Stripe** : lue dans l'environnement, jamais renvoyée par l'API. C'est la clé de l'éditeur : elle donne accès à
-  tous les comptes connectés. À terme, préférer une clé restreinte.
+- **Clé Stripe** : détenue par le seul service central, lue dans son environnement, jamais renvoyée par une API.
+- **Jeton d'instance** : au moins 32 caractères, comparé à temps constant ; il authentifie les demandes de l'instance
+  et sert à signer les notifications qui lui sont transmises. Une instance refuse toute notification non signée
+  avec son jeton.
+- **Cloisonnement** : le service central refuse (réponse 404) toute opération sur un compte, une page de paiement ou
+  un abonnement qui n'est pas marqué au nom de l'instance qui la demande, avant tout appel à Stripe.
 - **Accès** : cartes « Paiement » et « Abonnement » réservées au titulaire ; back office réservé à l'éditeur.
 
 ## API
@@ -179,6 +239,9 @@ Sous `/api/v1/billing/`.
 | `POST webhook/` | Stripe (signature) | Notifications |
 | `GET admin/` · `PATCH admin/settings/` · `admin/plans/…` · `POST admin/restaurants/<id>/subscription/` | éditeur | Back office |
 
+Service central, sous `/api/v1/hub/` (actif seulement avec `PAYMENT_HUB_MODE=true`) : `GET /` état public,
+`POST status/` et `POST call/` pour les instances (jeton), `POST webhook/` pour Stripe (signature).
+
 `POST /orders/` accepte `pay_online` ; la réponse contient alors `payment_url`. Une commande porte `payment_status` :
 vide, `en_attente`, `payee`, `remboursee` ou `abandonnee`. La fiche publique d'un restaurant expose `online_payment`
 (`enabled`, `required`) et `ordering_suspended`.
@@ -187,7 +250,8 @@ vide, `en_attente`, `payee`, `remboursee` ou `abandonnee`. La fiche publique d'u
 
 | Fichier | Rôle |
 |---|---|
-| `backend/apps/billing/gateway.py` | Seul module qui parle à Stripe (bibliothèque officielle) |
+| `backend/apps/billing/gateway.py` | Seul module qui parle à Stripe : en direct, ou par le service central (`RemoteGateway`) |
+| `backend/apps/payhub/` | Service de paiement central : instances déclarées, règles d'accès, acheminement des notifications |
 | `backend/apps/billing/services.py` | Règles : paiement, remboursement, rattrapage, abonnement |
 | `backend/apps/billing/webhooks.py` · `views.py` | Notifications et API |
 | `backend/apps/billing/management/commands/billing_sync.py` | Filet de sécurité quotidien |
@@ -195,6 +259,8 @@ vide, `en_attente`, `payee`, `remboursee` ou `abandonnee`. La fiche publique d'u
 | `frontend/app/page.jsx` | Panier, redirection, retour vérifié |
 | `frontend/app/dashboard/billing.jsx` · `frontend/app/admin/billing.jsx` | Cartes du restaurateur · back office |
 | `backend/tests/test_billing.py` | 49 tests ; 3 de plus face à `stripe-mock` si `STRIPE_MOCK_URL` est défini |
+| `backend/tests/test_payhub.py` | 21 tests : instance sans clé Stripe, cloisonnement, notifications |
+| `tools/fake_stripe.py` | Faux Stripe pour les essais locaux à plusieurs programmes |
 
-Non réalisé : relais central des notifications (au-delà de 16 instances), commission de l'éditeur sur chaque
+Non réalisé : back office central (voir tous les restaurants d'un seul écran), création automatique d'une instance, commission de l'éditeur sur chaque
 paiement, TVA de l'abonnement, bridage des fonctions selon l'offre, remboursement partiel.

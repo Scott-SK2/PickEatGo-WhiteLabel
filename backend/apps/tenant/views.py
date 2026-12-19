@@ -47,11 +47,11 @@ def bank_service_state():
 
 def payments_service_state(restaurant=None):
     """État de Stripe pour la fiche d'instance (jamais la clé elle-même)."""
-    from apps.billing import gateway
     from apps.billing.models import OrderPayment, PaymentAccount
     account = PaymentAccount.objects.filter(restaurant=restaurant).first() if restaurant else None
-    return {"configured": gateway.is_configured(), "mode": gateway.mode(), "webhook": bool(gateway.config()["webhook_secrets"]),
-            "account_ready": bool(account and account.ready), "paid_orders": OrderPayment.objects.filter(status=OrderPayment.PAID).count()}
+    from apps.billing.views import stripe_payload
+    return {**stripe_payload(fresh=True), "account_ready": bool(account and account.ready),
+            "paid_orders": OrderPayment.objects.filter(status=OrderPayment.PAID).count()}
 
 
 STARTED_AT = datetime.now(dt_timezone.utc)
