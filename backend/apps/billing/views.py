@@ -44,8 +44,16 @@ from .services import BillingError
 log = logging.getLogger("billing")
 
 
-def stripe_payload():
-    return {"configured": gateway.is_configured(), "mode": gateway.mode(), "webhook": bool(gateway.config()["webhook_secrets"])}
+def stripe_payload(fresh=False):
+    """
+    État de Stripe vu par cette instance. `central` : elle passe par le service de paiement central ; `central_ok` : il répond.
+    `fresh` (écrans de l'éditeur) : le service central est interrogé tout de suite, sans s'appuyer sur la dernière réponse connue.
+    """
+    if gateway.uses_hub():
+        status = gateway.hub_status(refresh=fresh)
+        return {"configured": True, "mode": status.get("mode", ""), "webhook": bool(status.get("webhook")), "central": True, "central_ok": bool(status.get("ok"))}
+    return {"configured": gateway.is_configured(), "mode": gateway.mode(), "webhook": bool(gateway.config()["webhook_secrets"]),
+            "central": False, "central_ok": False}
 
 
 def account_payload(restaurant):
@@ -262,7 +270,7 @@ def admin_payload():
     payments = (OrderPayment.objects.filter(restaurant__in=restaurants).exclude(status=OrderPayment.CANCELLED)
                 .select_related("order", "restaurant")[:50])
     return {
-        "stripe": stripe_payload(),
+        "stripe": stripe_payload(fresh=True),
         "settings": {"card_payments_enabled": cfg.card_payments_enabled, "subscription_enforced": cfg.subscription_enforced,
                      "grace_days": cfg.grace_days, "trial_days": cfg.trial_days},
         "plans": [{**services.plan_payload(p), "subscribers": p.subscriptions.count()} for p in Plan.objects.all()],

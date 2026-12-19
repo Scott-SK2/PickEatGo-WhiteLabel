@@ -142,12 +142,18 @@ Sans ces réglages, rien ne change : l'onglet « Banque » n'apparaît pas.
 
 ## 3 quinquies. Paiement par carte et abonnements Stripe (optionnel)
 
-Procédure complète : `docs/16-paiements-abonnements.md`. En résumé, sur le service web :
+Procédure complète : `docs/16-paiements-abonnements.md`.
 
-- **Variables** : `STRIPE_SECRET_KEY` (clé secrète du compte Stripe de l'éditeur, `sk_test_…` puis `sk_live_…`) et
-  `STRIPE_WEBHOOK_SECRET` (secret de signature des notifications ; plusieurs séparés par une virgule).
-- **Notifications** : dans Stripe, une destination vers `https://<backend>.onrender.com/api/v1/billing/webhook/`,
-  « événements des comptes connectés ». Stripe en accepte 16 par compte.
-- **Tâche quotidienne** : enchaîner `python manage.py billing_sync` à un Cron Job quotidien existant.
+**Service de paiement central** (un seul pour toutes les instances) : Web Service, même dépôt, Root Directory
+`backend`, même Build Command, Health Check Path `/api/v1/health/`, Start Command :
+```
+uvicorn pickeatgo.asgi:application --host 0.0.0.0 --port $PORT --workers 1 --log-level info --lifespan off
+```
+Variables : `PAYMENT_HUB_MODE=true`, `SECRET_KEY`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, et une variable
+`HUB_INSTANCE_<NOM>=<adresse de l'API de l'instance>|<jeton>` par instance. Pas de base de données. Dans Stripe, les
+notifications pointent vers `https://<service central>.onrender.com/api/v1/hub/webhook/` (format « Snapshot »).
+
+**Chaque instance** : `PAYMENT_HUB_URL` (adresse du service central) et `PAYMENT_HUB_TOKEN` (son jeton). Aucune clé
+Stripe sur l'instance. Tâche quotidienne : enchaîner `python manage.py billing_sync` à un Cron Job existant.
 
 Sans ces réglages, rien ne change : les commandes se règlent sur place.

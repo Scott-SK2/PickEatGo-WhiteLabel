@@ -231,6 +231,16 @@ STRIPE_WEBHOOK_SECRET = env("STRIPE_WEBHOOK_SECRET", default="")   # secret(s) d
 STRIPE_COUNTRY        = env("STRIPE_COUNTRY", default="BE")        # pays des comptes de paiement créés pour les restaurants
 STRIPE_API_BASE       = env("STRIPE_API_BASE", default="")         # essais locaux uniquement (faux Stripe)
 
+# ── Service de paiement central ───────────────────────────────────────────────
+# Côté instance : adresse du service central et jeton de l'instance. Avec ces deux réglages, l'instance n'a plus besoin
+# d'aucune clé Stripe : elle passe par le service central, qui lui transmet aussi les notifications de Stripe.
+PAYMENT_HUB_URL   = env("PAYMENT_HUB_URL", default="")
+PAYMENT_HUB_TOKEN = env("PAYMENT_HUB_TOKEN", default="")
+# Côté service central (un service à part, même code) : PAYMENT_HUB_MODE=true, la clé Stripe, le secret de notification,
+# et une variable par instance : HUB_INSTANCE_<NOM> = <adresse de l'API de l'instance>|<jeton>
+PAYMENT_HUB_MODE      = env.bool("PAYMENT_HUB_MODE", default=False)
+PAYMENT_HUB_INSTANCES = {k[len("HUB_INSTANCE_"):].lower(): v for k, v in os.environ.items() if k.startswith("HUB_INSTANCE_") and v.strip()}
+
 # ── Notifications push (Web Push / VAPID) ─────────────────────────────────────
 # Clés générées par `python manage.py generate_vapid_keys`. Sans clés, le push est désactivé.
 VAPID_PUBLIC_KEY  = env("VAPID_PUBLIC_KEY",  default="")
@@ -300,3 +310,8 @@ if (
     or os.environ.get("DATABASE_URL", "").startswith("postgres://")
 ):
     from .settings_prod import *  # noqa: F401, F403
+
+# Service de paiement central : pas de base de données, et seules ses propres adresses sont servies.
+if PAYMENT_HUB_MODE:
+    ROOT_URLCONF = "pickeatgo.urls_hub"
+    DATABASES = {"default": {"ENGINE": "django.db.backends.sqlite3", "NAME": ":memory:"}}

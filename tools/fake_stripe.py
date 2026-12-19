@@ -12,8 +12,11 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlencode, urlparse
 
+import os
+
 HOST = "http://127.0.0.1:9200"
-WEBHOOK_URL = "http://127.0.0.1:8000/api/v1/billing/webhook/"
+# Adresse qui reçoit les notifications : une instance en accès direct, ou le service de paiement central
+WEBHOOK_URL = os.environ.get("FAKE_STRIPE_WEBHOOK_URL", "http://127.0.0.1:8000/api/v1/billing/webhook/")
 WEBHOOK_SECRET = "whsec_local"
 S = {"accounts": {}, "sessions": {}, "subs": {}, "refunds": [], "products": {}, "prices": {}, "n": 0, "log": []}
 
@@ -159,7 +162,7 @@ class H(BaseHTTPRequestHandler):
         if u.path == "/v1/accounts":
             if f.get("controller[stripe_dashboard][type]") != "full" or f.get("controller[fees][payer]") != "account" or not f.get("country"):
                 return self.err(400, "controller properties missing")
-            acc = {"id": nid("acct"), "object": "account", "email": f.get("email"), "country": f["country"], "charges_enabled": False, "payouts_enabled": False, "details_submitted": False,
+            acc = {"id": nid("acct"), "object": "account", "email": f.get("email"), "country": f["country"], "metadata": meta(f), "charges_enabled": False, "payouts_enabled": False, "details_submitted": False,
                    "requirements": {"currently_due": ["business_profile.url", "external_account"], "past_due": [], "disabled_reason": "requirements.past_due"}}
             S["accounts"][acc["id"]] = acc
             return self.out(200, acc)
