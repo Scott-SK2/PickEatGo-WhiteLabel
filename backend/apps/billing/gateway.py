@@ -210,6 +210,19 @@ class Gateway:
     def cancel_subscription(self, subscription_id):
         return self._call(self.client.v1.subscriptions.cancel, subscription_id)
 
+    def list_invoices(self, customer_id, limit=12):
+        """Dernières factures d'abonnement d'un client de l'éditeur, réduites à ce que le back office affiche."""
+        data = self._call(self.client.v1.invoices.list, {"customer": customer_id, "limit": int(limit)}).get("data", [])
+        out = []
+        for inv in data:
+            lines = ((inv.get("lines") or {}).get("data")) or []
+            url = inv.get("hosted_invoice_url") or ""
+            out.append({"id": inv.get("id"), "number": inv.get("number") or "", "status": inv.get("status") or "", "created": inv.get("created"),
+                        "total": inv.get("total") or 0, "amount_paid": inv.get("amount_paid") or 0, "amount_due": inv.get("amount_due") or 0,
+                        "currency": inv.get("currency") or "eur", "url": url if url.startswith("https://") else "",
+                        "description": (lines[0].get("description") or "") if lines else ""})
+        return out
+
     def portal_session(self, customer_id, return_url):
         return self._call(self.client.v1.billing_portal.sessions.create, {"customer": customer_id, "return_url": return_url})
 

@@ -18,6 +18,7 @@ Stripe :
   POST  /api/v1/billing/webhook/                 notifications signées
 Éditeur (back office) :
   GET   /api/v1/billing/admin/                   réglages, offres, restaurants, derniers paiements
+  GET   /api/v1/billing/admin/invoices/          abonnements encaissés (factures lues chez Stripe)
   PATCH /api/v1/billing/admin/settings/
   POST  /api/v1/billing/admin/plans/ · PATCH/DELETE /api/v1/billing/admin/plans/<id>/
   POST  /api/v1/billing/admin/restaurants/<id>/subscription/   {action: grant|suspend|cancel|sync, plan, until, note}
@@ -288,6 +289,24 @@ class AdminView(APIView):
 class AdminOverviewView(AdminView):
     def get(self, request):
         return Response(admin_payload())
+
+
+class AdminInvoicesView(AdminView):
+    """Abonnements encaissés : dernières factures d'abonnement de chaque restaurant, lues chez Stripe à la demande."""
+
+    def get(self, request):
+        if not gateway.is_configured():
+            return Response({"invoices": [], "paid_total": "0.00", "errors": []})
+        invoices, errors = [], []
+        restaurants = scope_restaurants(Restaurant.objects.select_related("owner")).filter(subscription__stripe_customer_id__gt="").order_by("name")[:60]
+        for restaurant in restaurants:
+            try:
+                invoices += services.subscription_invoices(restaurant)
+            except BillingError as exc:
+                errors.append(f"{restaurant.name} : {exc}")
+        invoices.sort(key=lambda i: i["created_at"] or 0, reverse=True)
+        paid = sum((Decimal(i["paid"]) for i in invoices), Decimal("0"))
+        return Response({"invoices": invoices[:100], "paid_total": f"{paid:.2f}", "errors": errors})
 
 
 class AdminSettingsView(AdminView):

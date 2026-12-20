@@ -478,6 +478,28 @@ def portal_url(restaurant, gw=None):
         raise BillingError("L'espace de facturation n'est pas disponible. L'éditeur doit l'activer dans son compte Stripe (Paramètres → Facturation → Portail client).")
 
 
+INVOICE_STATUS = {"paid": "Payée", "open": "À payer", "draft": "Brouillon", "void": "Annulée", "uncollectible": "Irrécouvrable"}
+
+
+def subscription_invoices(restaurant, gw=None, limit=12):
+    """Factures d'abonnement d'un restaurant, lues chez Stripe : ce que l'éditeur a encaissé (ou attend) de ce restaurant."""
+    sub = Subscription.objects.filter(restaurant=restaurant).first()
+    if sub is None or not sub.stripe_customer_id:
+        return []
+    try:
+        invoices = (gw or gateway.get_gateway()).list_invoices(sub.stripe_customer_id, limit=limit)
+    except StripeGatewayError as exc:
+        log.warning("Abonnement : factures illisibles chez Stripe pour %s : %s", restaurant.pk, exc)
+        raise BillingError(_explain(exc, "Les factures n'ont pas pu être lues."))
+    return [{
+        "id": inv.get("id"), "number": inv.get("number") or "", "restaurant": restaurant.name, "restaurant_id": str(restaurant.pk),
+        "created_at": _dt(inv.get("created")), "description": inv.get("description") or "",
+        "status": inv.get("status") or "", "status_display": INVOICE_STATUS.get(inv.get("status"), inv.get("status") or "—"),
+        "total": f"{Decimal(inv.get('total') or 0) / 100:.2f}", "paid": f"{Decimal(inv.get('amount_paid') or 0) / 100:.2f}",
+        "currency": inv.get("currency") or CURRENCY, "url": inv.get("url") or "",
+    } for inv in invoices or []]
+
+
 # ── Actions de l'éditeur (back office) ──
 def cancel_now(restaurant, gw=None):
     """Arrête tout de suite l'abonnement payé par carte (plus aucun prélèvement)."""

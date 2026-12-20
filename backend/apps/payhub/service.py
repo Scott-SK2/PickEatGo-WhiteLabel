@@ -158,6 +158,12 @@ def _cancel_subscription(inst, p, gw):
     return gw.cancel_subscription(p["subscription_id"])
 
 
+def _list_invoices(inst, p, gw):
+    if not _owned_subscriptions(inst, p["customer_id"], gw):
+        return []                                # client d'une autre instance : aucune facture n'est rendue
+    return gw.list_invoices(p["customer_id"], limit=min(int(p.get("limit") or 12), 50))
+
+
 def _portal_session(inst, p, gw):
     if not _owned_subscriptions(inst, p["customer_id"], gw):
         raise HubDenied("Ce client n'appartient pas à cette instance.", status=404, code="resource_missing")

@@ -148,6 +148,13 @@ class H(BaseHTTPRequestHandler):
         m = re.fullmatch(r"/v1/subscriptions/(sub_\d+)", u.path)
         if m:
             return self.out(200, S["subs"][m.group(1)]) if m.group(1) in S["subs"] else self.err(404, "No such subscription", "resource_missing")
+        if u.path == "/v1/invoices":
+            cust = q.get("customer", [""])[0]
+            data = [{"id": f"in_{sid}", "object": "invoice", "number": f"PEG-{i + 1:04d}", "status": "paid", "created": int(time.time()), "customer": sub["customer"],
+                     "total": sub["items"]["data"][0]["price"]["unit_amount"], "amount_paid": sub["items"]["data"][0]["price"]["unit_amount"], "amount_due": 0, "currency": "eur",
+                     "hosted_invoice_url": "https://invoice.stripe.com/i/essai", "lines": {"object": "list", "data": [{"description": "1 × Abonnement (essai local)"}]}}
+                    for i, (sid, sub) in enumerate(S["subs"].items()) if sub["customer"] == cust]
+            return self.out(200, {"object": "list", "data": data, "has_more": False, "url": "/v1/invoices"})
         if u.path == "/v1/subscriptions":
             return self.out(200, {"object": "list", "data": [s for s in S["subs"].values() if s["customer"] == q.get("customer", [""])[0]], "has_more": False, "url": "/v1/subscriptions"})
         self.err(404, f"Unrecognized request URL (GET: {u.path})")

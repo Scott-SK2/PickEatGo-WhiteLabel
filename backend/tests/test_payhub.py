@@ -130,7 +130,7 @@ class TestService:
         assert r.status_code == 400 and r.json()["error"]["code"] == "bad_request"
 
     def test_every_gateway_method_has_an_access_rule(self):
-        assert set(hub_service.HANDLERS) == set(gateway.REMOTE_METHODS) and "create_order_session" in gateway.REMOTE_METHODS and len(gateway.REMOTE_METHODS) == 15
+        assert set(hub_service.HANDLERS) == set(gateway.REMOTE_METHODS) and "create_order_session" in gateway.REMOTE_METHODS and len(gateway.REMOTE_METHODS) == 16
 
 
 # ── Une instance sans clé Stripe ──────────────────────────────────────────────
@@ -231,6 +231,9 @@ class TestIsolation:
                                ("retrieve_session", {"session_id": session_id}), ("portal_session", {"customer_id": "cus_1", "return_url": "https://x.example.com"})):
             assert ask(OTHER_TOKEN, method, **params).status_code == 404, method
         assert ask(OTHER_TOKEN, "list_subscriptions", customer_id="cus_1").json() == {"ok": True, "result": []}
+        assert ask(OTHER_TOKEN, "list_invoices", customer_id="cus_1").json() == {"ok": True, "result": []}       # ni ses factures
+        mine = ask(TOKEN, "list_invoices", customer_id="cus_1", limit=500).json()["result"]
+        assert len(mine) == 1 and mine[0]["amount_paid"] == 6900 and [c for c in hub.calls if c[0] == "list_invoices"][-1][2] == 50
         assert hub.subscriptions[sub["id"]]["status"] == "active" and not hub.subscriptions[sub["id"]]["cancel_at_period_end"]
         # Un client Stripe d'une autre instance n'est pas réutilisé : la page d'abonnement repart de l'adresse e-mail
         ask(OTHER_TOKEN, "create_subscription_session", amount_cents=3900, currency="eur", product_name="x", success_url="https://x.example.com",

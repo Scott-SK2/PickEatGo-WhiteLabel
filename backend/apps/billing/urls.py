@@ -17,6 +17,7 @@ urlpatterns = [
     path("orders/<uuid:pk>/abandon/", views.OrderPaymentAbandonView.as_view(), name="billing-order-abandon"),
     path("webhook/", views.WebhookView.as_view(), name="billing-webhook"),
     path("admin/", views.AdminOverviewView.as_view(), name="billing-admin"),
+    path("admin/invoices/", views.AdminInvoicesView.as_view(), name="billing-admin-invoices"),
     path("admin/settings/", views.AdminSettingsView.as_view(), name="billing-admin-settings"),
     path("admin/plans/", views.AdminPlansView.as_view(), name="billing-admin-plans"),
     path("admin/plans/<uuid:pk>/", views.AdminPlanDetailView.as_view(), name="billing-admin-plan"),

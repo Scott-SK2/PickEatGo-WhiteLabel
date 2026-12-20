@@ -94,9 +94,15 @@ export default function BillingAdmin({ get, post, patch, del, showToast }) {
   const [editing, setEditing] = useState(null);        // id d'une offre, ou "new"
   const [granting, setGranting] = useState(null);      // id d'un restaurant
   const [days, setDays] = useState({ grace_days: "", trial_days: "" });
+  const [invoices, setInvoices] = useState(null);      // abonnements encaissés : lus chez Stripe, à part (plus lent que le reste)
 
   const apply = useCallback((d) => { setData(d); setDays({ grace_days: String(d.settings.grace_days), trial_days: String(d.settings.trial_days) }); }, []);
   useEffect(() => { get("/billing/admin/").then(apply).catch(e => setError(e.message || "Chargement impossible")); }, [get, apply]);
+  const loadInvoices = useCallback(() => {
+    setInvoices(null);
+    get("/billing/admin/invoices/").then(setInvoices).catch(e => setInvoices({ invoices: [], paid_total: "0.00", errors: [e.message || "Lecture impossible"] }));
+  }, [get]);
+  useEffect(() => { loadInvoices(); }, [loadInvoices]);
 
   const run = async (key, fn, done) => {
     setBusy(key);
@@ -211,9 +217,40 @@ export default function BillingAdmin({ get, post, patch, del, showToast }) {
         </div>
       </div>
 
+      {/* ── Abonnements encaissés ── */}
+      {stripe.configured && (
+        <div className="card" data-invoices-card>
+          <div className="card-hd"><h3 className="card-title">Abonnements encaissés</h3><button className="link-btn" onClick={loadInvoices}>Actualiser</button></div>
+          {invoices === null ? <p className="ba-text">Lecture des factures chez Stripe…</p> : (
+            <>
+              {invoices.errors.map((e, i) => <p key={i} className="ba-text" style={{ color: "#B91C1C", fontWeight: 600 }}>⚠️ {e}</p>)}
+              {invoices.invoices.length === 0 ? (invoices.errors.length === 0 && <p className="ba-text">Aucun abonnement payé par carte pour l'instant. Les abonnements que vous déclarez à jour à la main n'apparaissent pas ici.</p>) : (
+                <>
+                  <p className="ba-text" style={{ marginBottom: 10 }}>Encaissé sur les factures ci-dessous : <strong data-invoices-total>{euro(invoices.paid_total)}</strong></p>
+                  <div className="ba-table-wrap"><table className="ba-table">
+                    <thead><tr><th>Date</th>{restaurants.length > 1 && <th>Restaurant</th>}<th>Facture</th><th>Libellé</th><th style={{ textAlign: "right" }}>Montant</th><th>État</th></tr></thead>
+                    <tbody>{invoices.invoices.map(inv => (
+                      <tr key={inv.id} data-invoice-row>
+                        <td style={{ whiteSpace: "nowrap" }}>{stamp(inv.created_at)}</td>
+                        {restaurants.length > 1 && <td>{inv.restaurant}</td>}
+                        <td style={{ whiteSpace: "nowrap" }}>{inv.url ? <a href={inv.url} target="_blank" rel="noopener noreferrer" className="ba-link">{inv.number || "Voir"}</a> : (inv.number || "—")}</td>
+                        <td style={{ minWidth: 160, overflowWrap: "anywhere" }}>{inv.description || "—"}</td>
+                        <td style={{ textAlign: "right", fontWeight: 700, whiteSpace: "nowrap" }}>{euro(inv.total)}</td>
+                        <td><Pill tone={inv.status === "paid" ? "green" : inv.status === "open" ? "yellow" : "grey"}>{inv.status_display}</Pill></td>
+                      </tr>
+                    ))}</tbody>
+                  </table></div>
+                </>
+              )}
+            </>
+          )}
+          <p className="ba-hint" style={{ marginTop: 10 }}>C'est l'argent que les restaurants vous versent pour leur abonnement, sur votre compte Stripe. Les douze dernières factures de chaque restaurant sont affichées ; le détail complet est dans Stripe.</p>
+        </div>
+      )}
+
       {/* ── Paiements ── */}
       <div className="card">
-        <div className="card-hd"><h3 className="card-title">Derniers paiements par carte</h3></div>
+        <div className="card-hd"><h3 className="card-title">Derniers paiements des commandes par carte</h3></div>
         {payments.length === 0 ? <p className="ba-text">Aucun paiement par carte pour l'instant.</p> : (
           <div className="ba-table-wrap"><table className="ba-table">
             <thead><tr><th>Date</th><th>Commande</th>{restaurants.length > 1 && <th>Restaurant</th>}<th style={{ textAlign: "right" }}>Montant</th><th>État</th></tr></thead>
@@ -257,6 +294,7 @@ export const BILLING_ADMIN_CSS = `
   .ba-plan:first-child{border-top:none;}
   .ba-plan-actions{display:flex;gap:8px;flex-wrap:wrap;}
   .ba-table-wrap{overflow-x:auto;}
+  .ba-link{color:var(--primary);font-weight:700;text-decoration:underline;}
   .ba-table{width:100%;border-collapse:collapse;font-size:13px;}
   .ba-table th{text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.5px;color:var(--text-soft);padding:8px 10px;border-bottom:2px solid var(--border);white-space:nowrap;}
   .ba-table td{padding:10px;border-bottom:1px solid var(--border);vertical-align:middle;}
