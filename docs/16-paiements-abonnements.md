@@ -18,9 +18,11 @@ se fait sur la page de paiement de Stripe.
 > choix, notifications reçues (réponses 200). Abonnement : souscription, changement d'offre (après correction :
 > Stripe archive le produit créé par la page de paiement, un prix neuf est donc créé), résiliation et reprise,
 > factures, suspension et remise à jour par l'éditeur.
-> **Service de paiement central (19 décembre 2026)** : écrit et vérifié par 21 tests de plus et par un essai à trois
-> programmes séparés (faux Stripe, service central, instance sans clé Stripe). **Pas encore essayé avec le vrai
-> Stripe** : les essais du 18 décembre ont été faits en accès direct. À refaire sur la démonstration après bascule.
+> **Service de paiement central (19 et 20 décembre 2026)** : écrit et vérifié par 21 tests de plus et par un essai à
+> trois programmes séparés (faux Stripe, service central, instance sans clé Stripe). **Essayé le 20 décembre en mode
+> test de Stripe par l'éditeur**, la démonstration étant reliée au service central : paiement, remboursement et
+> abonnement réussis ; notifications `checkout.session.completed` reçues par le service central et transmises à
+> l'instance (réponses 200).
 > **Rien n'a encore été fait en réel** (voir « Passage en réel »).
 
 Sans clé Stripe, rien ne change : les commandes se règlent sur place comme avant, et l'éditeur peut déjà gérer les
