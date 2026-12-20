@@ -34,6 +34,7 @@ class FakeStripe:
     def __init__(self):
         self.calls = []
         self.accounts, self.sessions, self.subscriptions, self.refunds, self.products, self.prices = {}, {}, {}, [], {}, {}
+        self.invoices = []
         self.down = False
         self.fail_refund = False
         self.n = 0
@@ -118,7 +119,16 @@ class FakeStripe:
                "items": {"data": [{"id": "si_1", "current_period_end": int(time.time()) + 30 * 86400, "price": {"id": "price_1", "product": "prod_1"}}]}}
         self.subscriptions[sub["id"]] = sub
         session.update(status="complete", payment_status="paid", subscription=sub["id"])
+        amount = session["_kw"]["amount_cents"]
+        self.invoices.append({"id": self._id("in"), "number": f"PEG-{len(self.invoices) + 1:04d}", "status": "paid", "created": int(time.time()), "customer": "cus_1",
+                              "total": amount, "amount_paid": amount, "amount_due": 0, "currency": "eur",
+                              "url": "https://invoice.stripe.test/i/1", "description": f"1 × {session['_kw']['product_name']}"})
         return sub
+
+    def list_invoices(self, customer_id, limit=12):
+        self._check()
+        self.calls.append(("list_invoices", customer_id, limit))
+        return [dict(i) for i in self.invoices if i["customer"] == customer_id][:limit]
 
     def retrieve_subscription(self, subscription_id):
         self._check()
@@ -717,6 +727,26 @@ class TestBackOffice:
         assert as_admin.post(url, {"action": "grant", "until": "pas-une-date"}, format="json").status_code == 400
         assert owner.post(url, {"action": "grant"}, format="json").status_code == 403
         assert as_admin.post(f"{BASE}admin/restaurants/00000000-0000-4000-8000-000000000000/subscription/", {"action": "grant"}, format="json").status_code == 404
+
+    def test_subscription_invoices_are_listed_for_the_publisher(self, as_admin, owner, as_client, restaurant, stripe, plan):
+        url = f"{BASE}admin/invoices/"
+        assert owner.get(url).status_code == 403 and as_client.get(url).status_code == 403
+        assert as_admin.get(url).data == {"invoices": [], "paid_total": "0.00", "errors": []}           # personne n'a encore payé par carte
+        assert not [c for c in stripe.calls if c[0] == "list_invoices"]                                 # et Stripe n'est pas interrogé pour rien
+        checkout = owner.post(f"{BASE}subscription/checkout/", {"restaurant": str(restaurant.id), "plan": str(plan.id)}, format="json").data["url"]
+        stripe.subscribe(checkout.rsplit("/", 1)[1])
+        owner.post(f"{BASE}subscription/confirm/", {"restaurant": str(restaurant.id), "session_id": checkout.rsplit("/", 1)[1]}, format="json")
+        stripe.invoices.append({"id": "in_open", "number": "PEG-0002", "status": "open", "created": int(time.time()) + 60, "customer": "cus_1", "total": 6900,
+                                "amount_paid": 0, "amount_due": 6900, "currency": "eur", "url": "", "description": "Mois suivant"})
+        data = as_admin.get(url).data
+        assert data["paid_total"] == "69.00" and data["errors"] == [] and [i["number"] for i in data["invoices"]] == ["PEG-0002", "PEG-0001"]      # la plus récente d'abord
+        paid = data["invoices"][1]
+        assert paid["restaurant"] == "Test Burger" and paid["total"] == "69.00" and paid["paid"] == "69.00" and paid["status_display"] == "Payée"
+        assert "offre Pro" in paid["description"] and paid["url"] == "https://invoice.stripe.test/i/1" and paid["created_at"] is not None
+        assert data["invoices"][0]["status_display"] == "À payer" and data["invoices"][0]["paid"] == "0.00"
+        stripe.down = True
+        down = as_admin.get(url).data
+        assert down["invoices"] == [] and len(down["errors"]) == 1 and "Test Burger" in down["errors"][0]
 
     def test_overview_lists_payments(self, as_admin, as_client, restaurant, dish, account, stripe):
         paid_order(as_client, stripe, restaurant, dish)

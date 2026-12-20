@@ -72,7 +72,8 @@ la tolérance dépassée, **les commandes en ligne sont suspendues** ; la caisse
 | Réglages d'activation | *Paiement par carte autorisé* · *Abonnement obligatoire* · jours de tolérance · jours d'essai offerts à un nouveau restaurant |
 | Restaurant(s) | État de l'abonnement et du compte de paiement ; **Déclarer à jour** (offre, échéance, note : virement, offert…), **Suspendre**, **Arrêter l'abonnement par carte**, **Relire chez Stripe** |
 | Offres | Créer, modifier, retirer de la vente, supprimer |
-| Derniers paiements par carte | Date, commande, montant, état |
+| Abonnements encaissés | Factures d'abonnement de chaque restaurant, lues chez Stripe : date, numéro (lien vers la facture), libellé, montant, état, total encaissé |
+| Derniers paiements des commandes par carte | Date, commande, montant, état |
 
 - Les trois offres livrées (**Essentiel 39 €, Pro 69 €, Premium 119 €** par mois) sont des **exemples fictifs** à
   ajuster. Elles ne brident pas encore les fonctions : un restaurant à jour a accès à tout.
@@ -239,7 +240,7 @@ Sous `/api/v1/billing/`.
 | `POST subscription/checkout/` · `confirm/` · `change/` · `cancel/` · `resume/` · `portal/` | titulaire | Abonnement par carte |
 | `POST orders/<id>/confirm/` · `orders/<id>/abandon/` | client (acheteur) | Retour de la page de paiement |
 | `POST webhook/` | Stripe (signature) | Notifications |
-| `GET admin/` · `PATCH admin/settings/` · `admin/plans/…` · `POST admin/restaurants/<id>/subscription/` | éditeur | Back office |
+| `GET admin/` · `GET admin/invoices/` · `PATCH admin/settings/` · `admin/plans/…` · `POST admin/restaurants/<id>/subscription/` | éditeur | Back office |
 
 Service central, sous `/api/v1/hub/` (actif seulement avec `PAYMENT_HUB_MODE=true`) : `GET /` état public,
 `POST status/` et `POST call/` pour les instances (jeton), `POST webhook/` pour Stripe (signature).
@@ -260,7 +261,7 @@ vide, `en_attente`, `payee`, `remboursee` ou `abandonnee`. La fiche publique d'u
 | `backend/apps/orders/notify.py` | Annonce d'une commande (différée jusqu'au paiement) |
 | `frontend/app/page.jsx` | Panier, redirection, retour vérifié |
 | `frontend/app/dashboard/billing.jsx` · `frontend/app/admin/billing.jsx` | Cartes du restaurateur · back office |
-| `backend/tests/test_billing.py` | 49 tests ; 3 de plus face à `stripe-mock` si `STRIPE_MOCK_URL` est défini |
+| `backend/tests/test_billing.py` | 50 tests ; 3 de plus face à `stripe-mock` si `STRIPE_MOCK_URL` est défini |
 | `backend/tests/test_payhub.py` | 21 tests : instance sans clé Stripe, cloisonnement, notifications |
 | `tools/fake_stripe.py` | Faux Stripe pour les essais locaux à plusieurs programmes |
 
