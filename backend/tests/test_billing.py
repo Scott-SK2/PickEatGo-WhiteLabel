@@ -261,7 +261,7 @@ def orders_seen_by(client):
 class TestPaymentAccount:
     def test_nothing_is_offered_without_stripe(self, owner, restaurant, api_client):
         state = owner.get(BASE, {"restaurant": str(restaurant.id)}).data
-        assert state["stripe"] == {"configured": False, "mode": "", "webhook": False, "central": False, "central_ok": False}
+        assert state["stripe"] == {"configured": False, "mode": "", "webhook": False, "central": False, "central_ok": False, "central_error": ""}
         assert state["payments"]["customer_view"] == {"enabled": False, "required": False}
         public = api_client.get(f"/api/v1/restaurants/{restaurant.id}/").data
         assert public["online_payment"] == {"enabled": False, "required": False} and public["ordering_suspended"] is False
@@ -674,7 +674,7 @@ class TestBackOffice:
         from rest_framework.test import APIClient
         assert APIClient().get(f"{BASE}admin/").status_code == 401
         data = as_admin.get(f"{BASE}admin/").data
-        assert data["stripe"] == {"configured": True, "mode": "test", "webhook": True, "central": False, "central_ok": False}
+        assert data["stripe"] == {"configured": True, "mode": "test", "webhook": True, "central": False, "central_ok": False, "central_error": ""}
         assert data["settings"] == {"card_payments_enabled": True, "subscription_enforced": False, "grace_days": 7, "trial_days": 30}
         assert [p["name"] for p in data["plans"]] == ["Essentiel", "Pro", "Premium"]
         row = next(r for r in data["restaurants"] if r["id"] == str(restaurant.id))
@@ -758,7 +758,7 @@ class TestBackOffice:
 
     def test_instance_page_reports_stripe(self, as_admin, single_mode, account):
         services_block = as_admin.get("/api/v1/branding/instance/").data["services"]
-        assert services_block["payments"] == {"configured": True, "mode": "test", "webhook": True, "central": False, "central_ok": False, "account_ready": True, "paid_orders": 0}
+        assert services_block["payments"] == {"configured": True, "mode": "test", "webhook": True, "central": False, "central_ok": False, "central_error": "", "account_ready": True, "paid_orders": 0}
 
 
 # ── Passerelle ────────────────────────────────────────────────────────────────

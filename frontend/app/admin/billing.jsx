@@ -129,12 +129,16 @@ export default function BillingAdmin({ get, post, patch, del, showToast }) {
       <div className="card">
         <div className="card-hd"><h3 className="card-title">Stripe</h3>
           {!stripe.configured ? <Pill tone="red">Non configuré</Pill>
-            : stripe.central && !stripe.central_ok ? <Pill tone="red">Service central injoignable</Pill>
+            : stripe.central && !stripe.central_ok ? <Pill tone="red">{stripe.central_error === "token" ? "Jeton refusé" : "Service central injoignable"}</Pill>
             : <Pill tone={stripe.mode === "live" ? "green" : "yellow"}>{stripe.mode === "live" ? "Réel" : "Mode test"}</Pill>}</div>
         {!stripe.configured ? (
           <p className="ba-text">Stripe n'est pas relié à cette application : ni le paiement par carte, ni l'abonnement par carte ne sont proposés. Vous pouvez déjà régler les offres et déclarer les abonnements à la main. Pour l'activer, reliez l'application au service de paiement central (variables <code>PAYMENT_HUB_URL</code> et <code>PAYMENT_HUB_TOKEN</code>, guide : docs/16-paiements-abonnements.md).</p>
         ) : stripe.central && !stripe.central_ok ? (
-          <p className="ba-text"><strong style={{ color: "#B91C1C" }}>Le service de paiement central ne répond pas, ou refuse le jeton de cette application.</strong> Tant que c'est le cas, aucun paiement par carte ne peut démarrer. Vérifiez que le service central est en ligne, que <code>PAYMENT_HUB_TOKEN</code> est identique à la valeur déclarée pour cette application dans le service central, puis rechargez cette page.</p>
+          stripe.central_error === "token" ? (
+            <p className="ba-text" data-central-error="token"><strong style={{ color: "#B91C1C" }}>Le service de paiement central répond, mais refuse le jeton de cette application.</strong> Aucun paiement par carte ne peut démarrer. La variable <code>PAYMENT_HUB_TOKEN</code> de cette application doit être identique au jeton déclaré pour elle dans le service central (variable <code>HUB_INSTANCE_…</code>), et <code>PAYMENT_HUB_URL</code> doit désigner le bon service central (celui de test ou celui du réel).</p>
+          ) : (
+            <p className="ba-text" data-central-error="unreachable"><strong style={{ color: "#B91C1C" }}>Le service de paiement central n'a pas répondu.</strong> S'il est sur une offre gratuite, il s'endort après un moment sans activité et met environ une minute à se réveiller : <strong>rechargez cette page dans une minute</strong>. Si le message persiste, vérifiez dans Render que le service central est en ligne et que <code>PAYMENT_HUB_URL</code> est bien son adresse.</p>
+          )
         ) : (
           <p className="ba-text" data-stripe-state>
             {stripe.central && <>Cette application passe par le <strong>service de paiement central</strong> : elle ne détient aucune clé Stripe. </>}
