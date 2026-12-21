@@ -52,9 +52,12 @@ def stripe_payload(fresh=False):
     """
     if gateway.uses_hub():
         status = gateway.hub_status(refresh=fresh)
-        return {"configured": True, "mode": status.get("mode", ""), "webhook": bool(status.get("webhook")), "central": True, "central_ok": bool(status.get("ok"))}
+        # Pourquoi le service central ne convient pas : « token » (il répond mais refuse le jeton), « unreachable » (il ne répond pas)
+        error = "" if status.get("ok") else ("token" if status.get("http") in (401, 403) else "unreachable")
+        return {"configured": True, "mode": status.get("mode", ""), "webhook": bool(status.get("webhook")), "central": True,
+                "central_ok": bool(status.get("ok")), "central_error": error}
     return {"configured": gateway.is_configured(), "mode": gateway.mode(), "webhook": bool(gateway.config()["webhook_secrets"]),
-            "central": False, "central_ok": False}
+            "central": False, "central_ok": False, "central_error": ""}
 
 
 def account_payload(restaurant):

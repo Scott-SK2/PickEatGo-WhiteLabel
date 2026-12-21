@@ -138,7 +138,7 @@ class TestService:
 class TestInstanceThroughTheService:
     def test_state_reports_the_central_service(self, hub, owner, restaurant):
         state = owner.get(BASE, {"restaurant": str(restaurant.id)}).data
-        assert state["stripe"] == {"configured": True, "mode": "test", "webhook": True, "central": True, "central_ok": True}
+        assert state["stripe"] == {"configured": True, "mode": "test", "webhook": True, "central": True, "central_ok": True, "central_error": ""}
         assert isinstance(gateway.get_gateway(), gateway.RemoteGateway) and gateway.is_configured()
 
     def test_order_paid_and_refunded_without_any_stripe_key_on_the_instance(self, hub, connected, as_client, owner, restaurant, dish):
@@ -182,15 +182,18 @@ class TestInstanceThroughTheService:
         admin = Client()
         admin.force_authenticate(User.objects.create_superuser(email="ed@test.com", password="pass1234", first_name="E", last_name="D"))
         state = admin.get(f"{BASE}admin/").data["stripe"]                           # l'écran de l'éditeur interroge le service à chaque ouverture
-        assert state["central"] and not state["central_ok"] and state["mode"] == ""
+        assert state["central"] and not state["central_ok"] and state["mode"] == "" and state["central_error"] == "unreachable"
         assert owner.get(BASE, {"restaurant": str(restaurant.id)}).data["stripe"]["central_ok"] is False
         hub.wire.hub_down = False
-        assert admin.get(f"{BASE}admin/").data["stripe"] == {"configured": True, "mode": "test", "webhook": True, "central": True, "central_ok": True}
+        assert admin.get(f"{BASE}admin/").data["stripe"] == {"configured": True, "mode": "test", "webhook": True, "central": True, "central_ok": True, "central_error": ""}
 
     def test_wrong_token_is_reported_to_the_publisher(self, hub, owner, restaurant, settings):
         settings.PAYMENT_HUB_TOKEN = "z" * 50
         r = owner.post(f"{BASE}payments/connect/", {"restaurant": str(restaurant.id)}, format="json")
         assert r.status_code == 502 and "accès au service de paiement est refusé" in r.data["detail"]
+        gateway.hub_status(refresh=True)
+        state = owner.get(BASE, {"restaurant": str(restaurant.id)}).data["stripe"]
+        assert state["central"] and not state["central_ok"] and state["central_error"] == "token"       # il répond, mais ne reconnaît pas ce jeton
 
     def test_remote_gateway_requires_https(self, settings):
         settings.PAYMENT_HUB_URL, settings.PAYMENT_HUB_TOKEN, settings.DEBUG = "http://pay.example.com", TOKEN, False
