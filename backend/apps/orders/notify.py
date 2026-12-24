@@ -8,6 +8,7 @@ Chaque canal est indépendant : l'échec de l'un n'empêche pas les autres.
 import json
 
 from asgiref.sync import async_to_sync
+from django.utils import timezone
 from channels.layers import get_channel_layer
 from rest_framework.renderers import JSONRenderer
 
@@ -75,6 +76,9 @@ def cancel_order(order, user=None):
     from .models import Order
     from .promotions import release_promo
     order.status = Order.CANCELLED
-    order.save(update_fields=["status", "updated_at"])
+    order.cancelled_at = timezone.now()
+    if user is not None:                      # sans auteur : paiement jamais abouti, la commande n'a jamais été transmise
+        order.cancelled_by = Order.BY_CLIENT if user.id == order.client_id else Order.BY_RESTAURANT
+    order.save(update_fields=["status", "cancelled_at", "cancelled_by", "updated_at"])
     restore_for_order(order, user=user)
     release_promo(order)

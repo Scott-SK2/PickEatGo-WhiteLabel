@@ -48,7 +48,7 @@ class RestaurantSerializer(serializers.ModelSerializer):
             "name", "slug", "description", "cuisine",
             "address", "city", "phone", "email",
             "logo", "logo_url", "banner", "banner_url", "banner_color", "emoji", "gallery",
-            "status", "is_open", "is_open_now", "open_status", "online_payment", "ordering_suspended", "slot_interval", "prep_time_avg", "max_orders_per_slot", "is_featured",
+            "status", "is_open", "is_open_now", "open_status", "online_payment", "ordering_suspended", "slot_interval", "prep_time_avg", "max_orders_per_slot", "preorder_days", "is_featured",
             "vat_number", "receipt_footer",
             "vat_rate_on_site", "vat_rate_takeaway", "counter_is_on_site", "accountant_email", "accounting_auto_send",
             "allow_on_site", "allow_pickup", "allow_delivery",
@@ -116,6 +116,11 @@ class RestaurantSerializer(serializers.ModelSerializer):
 
     validate_vat_rate_on_site = _validate_vat
     validate_vat_rate_takeaway = _validate_vat
+
+    def validate_preorder_days(self, value):
+        if value > Restaurant.PREORDER_MAX_DAYS:
+            raise serializers.ValidationError(f"{Restaurant.PREORDER_MAX_DAYS} jours à l'avance au maximum.")
+        return value
 
     def validate_delivery_days(self, value):
         return sorted(set(value or []))

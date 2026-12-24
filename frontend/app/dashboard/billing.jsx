@@ -12,6 +12,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { get, post, patch } from "./shared";
+import { confirmDialog } from "../../lib/confirm";
 
 const day = (v) => v ? new Date(String(v).length === 10 ? `${v}T12:00:00` : v).toLocaleDateString("fr-BE", { day: "numeric", month: "long", year: "numeric" }) : "";
 const euro = (v) => `${parseFloat(v || 0).toLocaleString("fr-BE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
@@ -183,16 +184,16 @@ export function SubscriptionCard({ restaurant, state, setState, showToast }) {
     } catch (e) { showToast(e.message, "error"); }
     setBusy("");
   };
-  const choose = (plan) => {
+  const choose = async (plan) => {
     if (managed) {
-      if (!window.confirm(`Passer à l'offre ${plan.name} (${euro(plan.price)} par mois) ?\n\nLe changement est immédiat ; la différence est calculée au prorata sur votre prochaine facture.`)) return;
+      if (!(await confirmDialog({ title: `Passer à l'offre ${plan.name} (${euro(plan.price)} par mois) ?`, message: "Le changement est immédiat ; la différence est calculée au prorata sur votre prochaine facture.", confirm: "Changer d'offre" }))) return;
       go(plan.id, "/billing/subscription/change/", { plan: plan.id }, false, `Offre ${plan.name} activée ✓`);
     } else {
       go(plan.id, "/billing/subscription/checkout/", { plan: plan.id }, true);
     }
   };
-  const cancel = () => {
-    if (!window.confirm(`Résilier votre abonnement ?\n\nIl reste actif jusqu'au ${day(s.current_period_end)}, puis s'arrête. Aucun autre prélèvement n'aura lieu.`)) return;
+  const cancel = async () => {
+    if (!(await confirmDialog({ title: "Résilier votre abonnement ?", message: `Il reste actif jusqu'au ${day(s.current_period_end)}, puis s'arrête. Aucun autre prélèvement n'aura lieu.`, confirm: "Résilier", cancel: "Garder mon abonnement", danger: true }))) return;
     go("cancel", "/billing/subscription/cancel/", {}, false, "Résiliation enregistrée");
   };
 

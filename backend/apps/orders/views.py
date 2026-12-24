@@ -83,6 +83,7 @@ class OrderViewSet(viewsets.ModelViewSet):
         if order.payment_status == Order.PAY_PENDING:
             # Paiement par carte : le client part payer chez Stripe ; le restaurant sera prévenu à la réception du paiement
             try:
+                billing.abandon_previous_payments(order)      # une page de paiement laissée ouverte auparavant : abandonnée
                 payment_url = billing.start_order_payment(order)
             except billing.BillingError as exc:
                 with transaction.atomic():
@@ -166,6 +167,11 @@ class OrderViewSet(viewsets.ModelViewSet):
                 self._notify_all(order, "status_update")
             except Exception as e:
                 print(f"[WS] Erreur notification cancel: {e}")
+            try:
+                from apps.notifications import emails
+                emails.order_cancelled(order)               # trace écrite pour le client
+            except Exception as e:
+                print(f"[Mail] Erreur annulation: {e}")
         return Response({"status": order.status, "payment_status": order.payment_status, "refunded": refunded})
 
     # ── Gestion : vente comptoir, ventes, statistiques ────────────────────────

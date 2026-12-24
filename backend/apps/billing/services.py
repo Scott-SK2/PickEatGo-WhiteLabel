@@ -239,6 +239,25 @@ def abandon_order_payment(order, gw=None):
     return "cancelled"
 
 
+def abandon_previous_payments(order, gw=None):
+    """
+    Le client repasse commande dans le même restaurant alors qu'une page de paiement est restée ouverte : il l'a quittée.
+    On la ferme tout de suite (Stripe est relu d'abord : un paiement abouti reste valable) plutôt que d'attendre son expiration.
+    """
+    if not order.client_id:
+        return 0
+    stale = OrderPayment.objects.filter(status=OrderPayment.PENDING, restaurant=order.restaurant, order__client_id=order.client_id) \
+        .exclude(order=order).select_related("order")[:3]
+    done = 0
+    for payment in stale:
+        try:
+            abandon_order_payment(payment.order, gw)
+            done += 1
+        except BillingError:
+            continue                                  # Stripe ne répond pas : l'expiration ou le rattrapage s'en chargera
+    return done
+
+
 def refund_order(order, gw=None):
     """Rembourse intégralement une commande payée en ligne (annulation par le client ou le restaurant)."""
     from apps.orders.models import Order

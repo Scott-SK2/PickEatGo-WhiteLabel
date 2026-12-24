@@ -21,42 +21,67 @@ import { orderApi, apiFetch as coreFetch, apiFetchRaw } from "../lib/api";
 import { useBrand } from "../lib/BrandContext";
 import { SingleHome, SiteFooter, LegalPage, InstallBanner, SINGLE_CSS } from "./single";
 import { registerServiceWorker } from "../lib/push";
+import { confirmDialog } from "../lib/confirm";
+
+const pad2 = (n) => String(n).padStart(2, "0");
+/** Le jour « aujourd'hui + n », vu depuis le fuseau du restaurant (midi : à l'abri des changements d'heure). */
+function dayAt(offset = 0) { const d = localNow(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + offset); return d; }
+const isoDay = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+/** « Aujourd'hui », « Demain », puis « ven. 26 déc. » */
+function dayName(offset) {
+  if (offset === 0) return "Aujourd'hui";
+  if (offset === 1) return "Demain";
+  return dayAt(offset).toLocaleDateString("fr-BE", { weekday: "short", day: "numeric", month: "short" });
+}
+/** Jour d'une commande (AAAA-MM-JJ) dit simplement : « demain », « ven. 26 déc. » ; vide pour aujourd'hui. */
+function dateLabel(iso) {
+  if (!iso || iso === todayLocalISO()) return "";
+  if (iso === isoDay(dayAt(1))) return "demain";
+  const [y, m, d] = String(iso).split("-").map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString("fr-BE", { weekday: "short", day: "numeric", month: "short" });
+}
 
 /**
- * Pourquoi aucun horaire n'est proposé aujourd'hui : fermé ce jour-là, ou trop tard (préparation + fermeture).
+ * Pourquoi aucun horaire n'est proposé : fermé ce jour-là, ou trop tard (préparation + fermeture).
  * Sert à dire la vraie raison au client plutôt qu'un message générique.
  */
 function noSlotReason(restaurant) {
   if (!restaurant) return "";
+  if (restaurant.is_open === false) return "Le restaurant ne prend pas de commande pour le moment.";
   const day = (localNow().getDay() + 6) % 7;
   const today = (restaurant.hours || []).find(h => h.day_of_week === day);
   if (today?.is_open === false) return "Le restaurant est fermé aujourd'hui.";
+  const st = openState(restaurant.hours, restaurant.is_open);
+  if (st.reason === "before") return `Le restaurant ouvre à ${String(today?.open_time || "").slice(0, 5)}. Revenez à ce moment-là.`;
   const close = String(today?.close_time || "23:00").slice(0, 5), prep = restaurant.prep_time_avg || 15;
   return `Il est trop tard pour commander aujourd'hui : la préparation demande ${prep} min et le restaurant ferme à ${close}.`;
 }
 
 /**
- * Génère les horaires de retrait disponibles pour un restaurant donné.
- * - Utilise les horaires du jour (BusinessHours) + prep_time_avg
- * - Granularité de 5 min, à partir de maintenant + temps de préparation
- * - Retourne [] si le restaurant est fermé aujourd'hui ou si la journée est dépassée
+ * Horaires de retrait proposés pour un jour donné (offset : 0 = aujourd'hui, 1 = demain…).
+ * - Horaires du jour (BusinessHours), par pas de 5 min.
+ * - Aujourd'hui : à partir de maintenant + temps de préparation ; rien si le restaurateur a mis l'interrupteur sur « fermé ».
+ * - Un autre jour (commande à l'avance) : dès l'ouverture, dans la limite du nombre de jours choisi par le restaurant.
  */
-function buildSlots(restaurant) {
+function buildSlots(restaurant, offset = 0) {
   if (!restaurant) return [];
+  const ahead = Number(restaurant.preorder_days) > 0;
+  if (offset > 0 && (!ahead || offset > Number(restaurant.preorder_days))) return [];
 
   const now        = localNow();                 // heure du restaurant, pas celle de l'appareil
+  const day        = dayAt(offset);
   // JS : 0=Dim, 1=Lun … 6=Sam  →  Django : 0=Lun … 6=Dim
-  const djangoDay  = (now.getDay() + 6) % 7;
+  const djangoDay  = (day.getDay() + 6) % 7;
   const prepTime   = restaurant.prep_time_avg || 15; // minutes de préparation
 
   const hours      = restaurant.hours || [];
-  const todayHours = hours.find(h => h.day_of_week === djangoDay);
+  const dayHours   = hours.find(h => h.day_of_week === djangoDay);
 
-  // Si pas d'horaires configurés pour aujourd'hui, fallback large (07:00-23:00)
-  const openStr  = todayHours?.is_open !== false ? (todayHours?.open_time  || "07:00") : null;
-  const closeStr = todayHours?.is_open !== false ? (todayHours?.close_time || "23:00") : null;
+  // Si pas d'horaires configurés pour ce jour, fallback large (07:00-23:00)
+  const openStr  = dayHours?.is_open !== false ? (dayHours?.open_time  || "07:00") : null;
+  const closeStr = dayHours?.is_open !== false ? (dayHours?.close_time || "23:00") : null;
 
-  if (!openStr || !closeStr) return []; // fermé aujourd'hui
+  if (!openStr || !closeStr) return []; // fermé ce jour-là
 
   const [oH, oM] = openStr.split(":").map(Number);
   const [cH, cM] = closeStr.split(":").map(Number);
@@ -65,17 +90,19 @@ function buildSlots(restaurant) {
   let   closeMin = cH * 60 + cM;
   if (closeMin <= openMin) closeMin += 24 * 60;              // ferme après minuit (18:00 → 02:00)
 
-  // Le premier horaire disponible = maintenant + prep_time_avg, arrondi aux 5 min supérieures
-  const nowMin      = now.getHours() * 60 + now.getMinutes();
-  const earliestMin = Math.ceil((nowMin + prepTime) / 5) * 5;
+  let earliestMin = openMin;
+  if (offset === 0) {
+    if (restaurant.is_open === false) return [];             // interrupteur sur « fermé » : rien pour aujourd'hui
+    if (!ahead && !openState(hours, restaurant.is_open, now).open) return [];   // fermé pour l'instant, et pas de commande à l'avance
+    // Le premier horaire disponible = maintenant + prep_time_avg, arrondi aux 5 min supérieures
+    const nowMin = now.getHours() * 60 + now.getMinutes();
+    earliestMin  = Math.max(openMin, Math.ceil((nowMin + prepTime) / 5) * 5);
+  }
 
   const slots = [];
-  for (let m = Math.max(openMin, earliestMin); m < closeMin; m += 5) {
+  for (let m = earliestMin; m < closeMin; m += 5) {
     const mm = m % (24 * 60);
-    slots.push(
-      String(Math.floor(mm / 60)).padStart(2, "0") + ":" +
-      String(mm % 60).padStart(2, "0")
-    );
+    slots.push(pad2(Math.floor(mm / 60)) + ":" + pad2(mm % 60));
   }
   return slots;
 }
@@ -181,6 +208,8 @@ export default function PickEatGoClient() {
   const [orderRetrieved, setOrderRetrieved] = useState(false);
   const [orderCancelled, setOrderCancelled] = useState(false);
   const [cancelledByMe, setCancelledByMe]   = useState(false);
+  const [orderDay, setOrderDay]     = useState(0);         // jour choisi au panier : 0 = aujourd'hui, 1 = demain…
+  const [trackedDate, setTrackedDate] = useState(() => (typeof window === "undefined" ? "" : localStorage.getItem("pickeatgo_order_date") || ""));
   const [cancellingOrder, setCancellingOrder] = useState(false);
   const [ratingSubmitted, setRatingSubmitted] = useState(false);
   const [lastOrderId, setLastOrderId]   = useState(null); // conservé pour noter après récupération
@@ -294,10 +323,14 @@ export default function PickEatGoClient() {
     localStorage.removeItem("pickeatgo_order_slot");
     localStorage.removeItem("pickeatgo_order_type");
     localStorage.removeItem("pickeatgo_order_paid");
+    localStorage.removeItem("pickeatgo_order_date");
   };
 
   const cancelMyOrder = async () => {
     if (!currentOrderId || cancellingOrder) return;
+    if (!(await confirmDialog({ title: `Annuler votre commande #${orderNum} ?`,
+      message: trackedPaid ? "Votre paiement par carte sera remboursé intégralement." : "Le restaurant sera prévenu tout de suite.",
+      confirm: "Annuler la commande", cancel: "Garder ma commande", danger: true }))) return;
     setCancellingOrder(true);
     try {
       await orderApi.cancel(currentOrderId);
@@ -329,7 +362,7 @@ export default function PickEatGoClient() {
     if (order.id === currentOrderId || String(order.number) === String(orderNum)) {
       if (order.status === "annulee") {
         setLastOrderId(currentOrderId);
-        setCancelledByMe(false);
+        setCancelledByMe(order.cancelled_by === "client");
         setOrderCancelled(true);
         clearOrderStorage();
         setCurrentOrderId(null);
@@ -362,6 +395,7 @@ export default function PickEatGoClient() {
     image: r.emoji || EMOJI_MAP[Array.isArray(r.cuisine) ? r.cuisine[0] : r.cuisine] || "🍽️",
     banner: r.banner_color || "#FF6B2C",
     open: openState(r.hours, r.is_open).open,       // interrupteur ET horaires du jour
+    canOrder: openState(r.hours, r.is_open).open || Number(r.preorder_days) > 0,   // fermé, mais commande à l'avance possible
     openLabel: openState(r.hours, r.is_open).label,
     rating: parseFloat(r.avg_rating) || null,
     reviews: r.total_orders || 0,
@@ -562,6 +596,8 @@ export default function PickEatGoClient() {
     localStorage.setItem("pickeatgo_order_resto", restoName || "");
     localStorage.setItem("pickeatgo_order_slot",  slot);
     localStorage.setItem("pickeatgo_order_type",  type);
+    localStorage.setItem("pickeatgo_order_date",  order.pickup_date || "");
+    setTrackedDate(order.pickup_date || "");
     if (paid) localStorage.setItem("pickeatgo_order_paid", "1"); else localStorage.removeItem("pickeatgo_order_paid");
     setTrackedPaid(paid);
     setSelectedSlot(slot);
@@ -571,17 +607,31 @@ export default function PickEatGoClient() {
     setPage("confirm");
   };
 
+  /** Depuis « Mes commandes » : rouvre le suivi en direct d'une commande en cours (le panier n'est pas touché). */
+  const trackOrder = (order) => {
+    const slot = String(order.pickup_slot || "").slice(0, 5), type = order.order_type || "emporter", paid = order.payment_status === "payee";
+    const step = STATUS_TO_STEP[order.status] ?? 0;
+    setOrderNum(order.number); setCurrentOrderId(order.id); setLastOrderId(order.id); setOrderStep(step);
+    setOrderCancelled(false); setOrderRetrieved(false);
+    setTrackedPaid(paid); setTrackedType(type); setTrackedDate(order.pickup_date || ""); setSelectedSlot(slot); setOrderRestaurantName(order.restaurant_name || "");
+    localStorage.setItem("pickeatgo_order_num", order.number); localStorage.setItem("pickeatgo_order_id", order.id);
+    localStorage.setItem("pickeatgo_order_step", String(step)); localStorage.setItem("pickeatgo_order_resto", order.restaurant_name || "");
+    localStorage.setItem("pickeatgo_order_slot", slot); localStorage.setItem("pickeatgo_order_type", type); localStorage.setItem("pickeatgo_order_date", order.pickup_date || "");
+    if (paid) localStorage.setItem("pickeatgo_order_paid", "1"); else localStorage.removeItem("pickeatgo_order_paid");
+    setPage("confirm");
+  };
+
   const placeOrder = async () => {
     if (!user || !activeRest?._apiId || cart.length === 0 || placing) return;
     setCartError(""); setPlacing(true);
     let leaving = false;
     try {
-      const today = todayLocalISO();                          // date du restaurant (toISOString donnait la veille entre 0 h et 2 h)
+      const pickupDate = isoDay(dayAt(orderDay));             // jour choisi, dans le fuseau du restaurant (aujourd'hui par défaut)
       const result = await createOrder({
         restaurant: activeRest._apiId,
         order_type: orderType,
         pickup_slot: selectedSlot,
-        pickup_date: today,
+        pickup_date: pickupDate,
         note,
         promo_code: promoInfo?.code || "",
         pay_online: payOption.enabled && (payOption.required || payOnline),
@@ -676,13 +726,22 @@ export default function PickEatGoClient() {
     return () => clearTimeout(t);
   }, [page, orderType, deliveryPostcode, cart, activeRest?._apiId]); // eslint-disable-line react-hooks/exhaustive-deps
   const deliveryFee = orderType === "livraison" ? (deliveryQuote?.fee != null ? parseFloat(deliveryQuote.fee) : (activeRest?.delivery_fee_mode === "zones" ? 0 : parseFloat(activeRest?.delivery_fee || 0))) : 0;
-  const availableSlots = (rest, type) => {
-    const slots = buildSlots(rest);
+  const availableSlots = (rest, type, offset = 0) => {
+    const slots = buildSlots(rest, offset);
     if (type !== "livraison" || !rest) return slots;
     const from = rest.delivery_from ? String(rest.delivery_from).slice(0, 5) : null, until = rest.delivery_until ? String(rest.delivery_until).slice(0, 5) : null;
-    const days = rest.delivery_days || [], today = (localNow().getDay() + 6) % 7;
-    if (days.length && !days.includes(today)) return [];
+    const days = rest.delivery_days || [], weekday = (dayAt(offset).getDay() + 6) % 7;
+    if (days.length && !days.includes(weekday)) return [];
     return slots.filter(sl => (!from || sl >= from) && (!until || sl <= until));
+  };
+  /** Jours où une commande est possible : aujourd'hui s'il reste des horaires, puis les jours suivants (commande à l'avance). */
+  const dayOptions = (rest, type) => {
+    const out = [];
+    for (let offset = 0; offset <= Math.min(30, Number(rest?.preorder_days) || 0); offset++) {
+      const slots = availableSlots(rest, type, offset);
+      if (slots.length) out.push({ offset, slots, label: dayName(offset) });
+    }
+    return out;
   };
   const openRest = (r) => {
     setActiveRest(prev => prev && prev._apiId === r._apiId ? { ...prev, ...r, categories: prev.categories, menu: prev.menu } : r);
@@ -693,7 +752,7 @@ export default function PickEatGoClient() {
   const reorder = (order) => {
     const r = ALL_RESTAURANTS.find(x => x._apiId === order.restaurant);
     if (!r) { flash("Ce restaurant n'est plus disponible."); return; }
-    if (!r.open) { flash(`${r.name} est fermé pour le moment.`); return; }
+    if (!r.canOrder) { flash(`${r.name} est fermé pour le moment.`); return; }
     setPendingReorder({ restId: r._apiId, items: order.items || [] });
     openRest(r);
   };
@@ -721,9 +780,12 @@ export default function PickEatGoClient() {
   // Quand le panier s'ouvre, auto-sélectionne le premier créneau disponible
   useEffect(() => {
     if (page !== "cart") return;
-    const slots = availableSlots(activeRest, orderType);
+    const days = dayOptions(activeRest, orderType);
+    const day = days.find(d => d.offset === orderDay) || days[0];                    // jour choisi, sinon le premier possible
+    if ((day?.offset ?? 0) !== orderDay) setOrderDay(day?.offset ?? 0);
+    const slots = day?.slots || [];
     setSelectedSlot(prev => (slots.includes(prev) ? prev : (slots[0] || "")));      // le choix du client survit à un rafraîchissement
-  }, [page, activeRest, orderType, minuteTick]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [page, activeRest, orderType, orderDay, minuteTick]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const STEPS = trackedType === "livraison"
     ? ["Commande reçue","Confirmée","En cuisine","Prête","En livraison 🛵"]
@@ -873,7 +935,7 @@ export default function PickEatGoClient() {
               <h2 className="section-title">Tous les restaurants</h2>
               <div className="rest-list">
                 {filteredRests.map(r => (
-                  <div key={r.id} className={`rest-card-v ${!r.open ? "closed" : ""}`} onClick={() => r.open && openRest(r)}>
+                  <div key={r.id} className={`rest-card-v ${!r.canOrder ? "closed" : ""}`} onClick={() => r.canOrder && openRest(r)}>
                     <div className="rcv-left">
                       <div className="rcv-img" style={{background: r.banner, overflow:"hidden"}}>
                         <LogoImg logoUrl={r.logo_url} emoji={r.image} imgStyle={{width:"100%",height:"100%",objectFit:"cover"}} emojiStyle={{display:"flex",width:"100%",height:"100%",alignItems:"center",justifyContent:"center",fontSize:28}}/>
@@ -881,7 +943,7 @@ export default function PickEatGoClient() {
                       <div className="rcv-info">
                         <div style={{display:"flex",alignItems:"center",gap:8}}>
                           <p className="rcv-name">{r.name}</p>
-                          {!r.open && <span className="closed-badge">Fermé</span>}
+                          {!r.open && <span className="closed-badge">{r.canOrder ? "Fermé · commande à l'avance" : "Fermé"}</span>}
                         </div>
                         <p className="rcv-meta">{cuisineStr(r.cuisine)} · {r.priceRange}</p>
                         <div className="rcv-stats">
@@ -934,7 +996,7 @@ export default function PickEatGoClient() {
               ? <div className="empty-state"><p style={{fontSize:40}}>🍽️</p><p className="empty-title">Aucun résultat</p><p className="empty-sub">Essayez une autre cuisine ou un autre nom</p></div>
               : <div className="rest-list" style={{padding:"0 20px"}}>
                   {filteredRests.map(r => (
-                    <div key={r.id} className={`rest-card-v ${!r.open ? "closed" : ""}`} onClick={() => r.open && openRest(r)}>
+                    <div key={r.id} className={`rest-card-v ${!r.canOrder ? "closed" : ""}`} onClick={() => r.canOrder && openRest(r)}>
                       <div className="rcv-left">
                         <div className="rcv-img" style={{background: r.banner, overflow:"hidden"}}>
                           <LogoImg logoUrl={r.logo_url} emoji={r.image} imgStyle={{width:"100%",height:"100%",objectFit:"cover"}} emojiStyle={{display:"flex",width:"100%",height:"100%",alignItems:"center",justifyContent:"center",fontSize:28}}/>
@@ -942,7 +1004,7 @@ export default function PickEatGoClient() {
                         <div className="rcv-info">
                           <div style={{display:"flex",alignItems:"center",gap:8}}>
                             <p className="rcv-name">{r.name}</p>
-                            {!r.open && <span className="closed-badge">Fermé</span>}
+                            {!r.open && <span className="closed-badge">{r.canOrder ? "Fermé · commande à l'avance" : "Fermé"}</span>}
                           </div>
                           <p className="rcv-meta">{cuisineStr(r.cuisine)} · {r.priceRange}</p>
                           <div className="rcv-stats">
@@ -996,8 +1058,8 @@ export default function PickEatGoClient() {
                 <span className={`pub-open-badge ${publicRest.open ? "open" : "closed"}`}>
                   ● {publicRest.open ? (publicRest.openLabel || "Ouvert maintenant").replace("Ouvert", "Ouvert maintenant") : (publicRest.openLabel || "Fermé")}
                 </span>
-                {publicRest.open && (
-                  <button className="pub-order-btn" onClick={() => openRest(publicRest)}>Commander ici →</button>
+                {publicRest.canOrder && (
+                  <button className="pub-order-btn" onClick={() => openRest(publicRest)}>{publicRest.open ? "Commander ici →" : "Commander à l'avance →"}</button>
                 )}
               </div>
 
@@ -1098,9 +1160,9 @@ export default function PickEatGoClient() {
                 ))}
               </div>
 
-              {publicRest.open && (
+              {publicRest.canOrder && (
                 <div className="pub-cta">
-                  <button className="pub-cta-btn" onClick={() => openRest(publicRest)}>Commander maintenant</button>
+                  <button className="pub-cta-btn" onClick={() => openRest(publicRest)}>{publicRest.open ? "Commander maintenant" : "Commander à l'avance"}</button>
                 </div>
               )}
             </div>
@@ -1311,27 +1373,45 @@ export default function PickEatGoClient() {
                 </div>
               )}
 
-              <div className="cart-section-title">{orderType === "livraison" ? "Heure de livraison souhaitée" : "Heure de retrait"}</div>
+              <div className="cart-section-title">{orderType === "livraison" ? "Jour et heure de livraison souhaités" : "Jour et heure de retrait"}</div>
               {(() => {
-                const slots = availableSlots(activeRest, orderType);
+                const days = dayOptions(activeRest, orderType);
+                const day = days.find(d => d.offset === orderDay) || days[0];
                 const prepTime = activeRest?.prep_time_avg || 15;
-                if (slots.length === 0) return (
+                if (!day) return (
                   <div className="slots-empty">
                     <span>⏰</span>
-                    <p>{orderType === "livraison" ? "Pas de livraison possible aujourd'hui" : "Aucun horaire disponible aujourd'hui"}</p>
+                    <p>{orderType === "livraison" ? "Pas de livraison possible pour le moment" : "Aucun horaire disponible pour le moment"}</p>
                     <p className="slots-empty-sub">{orderType === "livraison" ? `Livraison : ${activeRest?.delivery_schedule_label || "aux heures d'ouverture"}. Choisissez un autre mode ou revenez plus tard.` : noSlotReason(activeRest)}</p>
                   </div>
                 );
+                const closedNow = days[0].offset > 0;            // rien aujourd'hui : la commande part pour un autre jour
                 return (
                   <div>
-                    <p style={{fontSize:12,color:"#64748B",marginBottom:8}}>⏱ Temps de préparation estimé : <strong>{prepTime} min</strong>. Choisissez l'heure à laquelle vous passerez récupérer votre commande.</p>
+                    {closedNow && (
+                      <div className="preorder-note" data-preorder-note>
+                        📅 <strong>{activeRest?.open ? (orderType === "livraison" ? "Plus de livraison possible aujourd'hui." : "Plus d'horaire disponible aujourd'hui.") : "Le restaurant est fermé pour le moment."}</strong> Vous pouvez commander à l'avance : choisissez le jour et l'heure, le restaurant est prévenu dès maintenant.
+                      </div>
+                    )}
+                    {(days.length > 1 || closedNow) && (
+                      <div className="day-chips" role="radiogroup" aria-label="Jour">
+                        {days.map(d => (
+                          <button key={d.offset} type="button" role="radio" aria-checked={d.offset === day.offset} data-day={d.offset}
+                            className={`day-chip ${d.offset === day.offset ? "active" : ""}`} onClick={() => { setOrderDay(d.offset); setCartError(""); }}>{d.label}</button>
+                        ))}
+                      </div>
+                    )}
+                    <p style={{fontSize:12,color:"#64748B",marginBottom:8}}>{day.offset === 0
+                      ? <>⏱ Temps de préparation estimé : <strong>{prepTime} min</strong>. Choisissez l'heure à laquelle vous {orderType === "livraison" ? "souhaitez être livré" : "passerez récupérer votre commande"}.</>
+                      : <>📅 Commande à l'avance pour <strong>{day.label.toLowerCase()}</strong>{day.label.endsWith(".") ? "" : "."} Choisissez l'heure à laquelle vous {orderType === "livraison" ? "souhaitez être livré" : "passerez la récupérer"}.</>}</p>
                     <select
                       className="fi"
+                      aria-label="Heure"
                       value={selectedSlot}
                       onChange={e => { setSelectedSlot(e.target.value); setCartError(""); }}
                       style={{width:"100%",fontSize:16,fontWeight:700,padding:"10px 12px",borderRadius:10,border:"1.5px solid var(--border)",background:"#F8FAFC",cursor:"pointer"}}
                     >
-                      {slots.map(s => <option key={s} value={s}>{s}</option>)}
+                      {day.slots.map(sl => <option key={sl} value={sl}>{sl}</option>)}
                     </select>
                   </div>
                 );
@@ -1393,7 +1473,8 @@ export default function PickEatGoClient() {
                 </div>
               )}
               {(() => {
-                const noSlot = availableSlots(activeRest, orderType).length === 0 || !selectedSlot;
+                const noSlot = !availableSlots(activeRest, orderType, orderDay).includes(selectedSlot);
+                const dayWord = orderDay === 0 ? "" : `${dayName(orderDay).toLowerCase()} `;
                 // Plats à horaires (formule midi…) : le retrait doit tomber dans leur créneau
                 const outOfWindow = selectedSlot ? cart.filter(c => (c.from && selectedSlot < c.from) || (c.until && selectedSlot > c.until)) : [];
                 const needAddr = orderType === "livraison" && (!deliveryAddress.trim() || !deliveryPostcode.trim() || !!deliveryQuote?.error);
@@ -1411,7 +1492,7 @@ export default function PickEatGoClient() {
                     <button className="order-btn" onClick={placeOrder}
                       disabled={blocked || placing}
                       style={blocked ? {opacity:.4,cursor:"not-allowed",boxShadow:"none"} : placing ? {opacity:.7} : {}}>
-                      {placing ? (byCard ? "Ouverture du paiement…" : "Envoi de la commande…") : suspended ? "Commandes indisponibles" : noSlot ? "Aucun horaire disponible" : outOfWindow.length ? "Heure hors créneau d'un plat" : needAddr ? (deliveryQuote?.error ? "Adresse non desservie" : "Adresse et code postal requis") : underMin ? `Minimum ${parseFloat(activeRest?.delivery_min_order).toFixed(2)} € pour la livraison` : byCard ? `Payer ${cartTotal.toFixed(2)} € · ${orderType === "livraison" ? "livraison vers" : "retrait à"} ${selectedSlot}` : `${orderType === "livraison" ? "Livrer vers" : "Commander pour"} ${selectedSlot} · ${cartTotal.toFixed(2)} €`}
+                      {placing ? (byCard ? "Ouverture du paiement…" : "Envoi de la commande…") : suspended ? "Commandes indisponibles" : noSlot ? "Aucun horaire disponible" : outOfWindow.length ? "Heure hors créneau d'un plat" : needAddr ? (deliveryQuote?.error ? "Adresse non desservie" : "Adresse et code postal requis") : underMin ? `Minimum ${parseFloat(activeRest?.delivery_min_order).toFixed(2)} € pour la livraison` : byCard ? `Payer ${cartTotal.toFixed(2)} € · ${orderType === "livraison" ? "livraison" : "retrait"} ${dayWord}${orderType === "livraison" ? "vers" : "à"} ${selectedSlot}` : `${orderType === "livraison" ? "Livrer" : "Commander pour"} ${dayWord}${orderType === "livraison" ? "vers " : dayWord ? "à " : ""}${selectedSlot} · ${cartTotal.toFixed(2)} €`}
                     </button>
                   </>
                 );
@@ -1437,8 +1518,12 @@ export default function PickEatGoClient() {
                 <p className="cancelled-sub">{cancelledByMe ? "Vous avez annulé votre commande" : "Le restaurant a annulé votre commande"} <strong>#{orderNum}</strong>.</p>
                 {trackedPaid && <p className="cancelled-hint" data-refund-note style={{color:"#15803D",fontWeight:700}}>Votre paiement par carte est remboursé intégralement. Il réapparaît sur votre compte sous quelques jours ouvrables.</p>}
                 <p className="cancelled-hint">Si vous avez des questions, contactez directement le restaurant.</p>
+                <p className="cancelled-hint">Cette annulation reste consultable à tout moment dans « Mes commandes ».</p>
                 <div style={{display:"flex",flexDirection:"column",gap:12,marginTop:28}}>
-                  <button className="confirm-home-btn" onClick={() => { setPage("home"); setCart([]); setOrderCancelled(false); setOrderNum(null); setOrderStep(0); }}>
+                  <button className="confirm-home-btn" data-see-orders onClick={() => { setPage("history"); setOrderCancelled(false); setOrderNum(null); setOrderStep(0); }}>
+                    <Ic n="history" s={16} c="white"/> Voir mes commandes
+                  </button>
+                  <button className="confirm-home-btn" style={{background:"#F1F5F9",color:"#1E293B"}} onClick={() => { setPage("home"); setCart([]); setOrderCancelled(false); setOrderNum(null); setOrderStep(0); }}>
                     Retour à l'accueil
                   </button>
                 </div>
@@ -1479,7 +1564,7 @@ export default function PickEatGoClient() {
                   <h2 className="confirm-title">Commande passée !</h2>
                   {orderRestaurantName && <p className="confirm-resto">{orderRestaurantName}</p>}
                   <p className="confirm-num">N° <strong>#{orderNum}</strong>{trackedPaid && <span className="paid-badge" data-paid-badge>💳 Payée en ligne</span>}</p>
-                  <p className="confirm-slot">{trackedType === "livraison" ? "Livraison vers" : "Prête à"} <strong>{selectedSlot}</strong> · {trackedType === "sur_place" ? "Sur place" : trackedType === "livraison" ? "Livraison" : "À emporter"}</p>
+                  <p className="confirm-slot">{dateLabel(trackedDate) ? <>{trackedType === "livraison" ? "Livraison" : "Prévue"} <strong>{dateLabel(trackedDate)}</strong> {trackedType === "livraison" ? "vers" : "à"} </> : (trackedType === "livraison" ? "Livraison vers " : "Prête à ")}<strong>{selectedSlot}</strong> · {trackedType === "sur_place" ? "Sur place" : trackedType === "livraison" ? "Livraison" : "À emporter"}</p>
                 </div>
                 <div className="confirm-timeline">
                   {STEPS.map((step, i) => (
@@ -1550,7 +1635,7 @@ export default function PickEatGoClient() {
         {page === "profile" && <ProfilePage user={user} proHome={proHome} appName={brand.app_name} onBack={() => setPage("home")} onHistory={() => setPage("history")}/>}
 
         {/* ══ HISTORIQUE ══ */}
-        {page === "history" && <HistoryPage user={user} onBack={() => setPage("home")} onReorder={reorder} single={single}/>}
+        {page === "history" && <HistoryPage user={user} onBack={() => setPage("home")} onReorder={reorder} onTrack={trackOrder} single={single}/>}
 
         {/* ══ MENTIONS LÉGALES (mode single) ══ */}
         {page === "legal" && single && <LegalPage brand={brand} rest={brandCtx.restaurant} onBack={() => setPage("home")}/>}
@@ -1750,14 +1835,17 @@ function ProfilePage({ user, proHome, appName, onBack, onHistory }) {
 }
 
 // ─── Page Historique ──────────────────────────────────────────────────────────
-function HistoryPage({ user, onBack, onReorder, single = false }) {
-  const API = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api/v1";
+// Toutes les commandes du client, y compris annulées : qui a annulé, quand, et ce qu'il est advenu du paiement.
+function HistoryPage({ user, onBack, onReorder, onTrack, single = false }) {
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError]   = useState(null);
+  const [filter, setFilter] = useState("all");
+  const [openId, setOpenId] = useState(null);
 
   const STATUS_LABEL = { nouvelle:"Reçue",confirmee:"Confirmée",en_cuisine:"En cuisine",prete:"Prête",en_livraison:"En livraison",recuperee:"Récupérée",annulee:"Annulée" };
   const STATUS_COLOR = { nouvelle:"#3B82F6",confirmee:"#F59E0B",en_cuisine:"#8B5CF6",prete:"#10B981",en_livraison:"#0EA5E9",recuperee:"#6B7280",annulee:"#EF4444" };
+  const isActive = (o) => !["recuperee", "annulee"].includes(o.status);
 
   useEffect(() => {
     if (!user) return;
@@ -1769,13 +1857,32 @@ function HistoryPage({ user, onBack, onReorder, single = false }) {
   const formatDate = (iso) => {
     if (!iso) return "";
     const d = new Date(iso);
-    return d.toLocaleDateString("fr-BE", { day:"2-digit", month:"short", year:"numeric" }) + " · " + d.toLocaleTimeString("fr-BE", { hour:"2-digit", minute:"2-digit" });
+    return d.toLocaleDateString("fr-BE", { day:"2-digit", month:"short", year:"numeric" }) + " à " + d.toLocaleTimeString("fr-BE", { hour:"2-digit", minute:"2-digit" });
   };
+  const pickupText = (o) => {
+    const [y, m, d] = String(o.pickup_date || "").split("-").map(Number);
+    const day = y ? new Date(y, m - 1, d).toLocaleDateString("fr-BE", { weekday:"short", day:"numeric", month:"short" }) : "";
+    return `${o.order_type === "livraison" ? "Livraison" : "Retrait"} ${day ? `${day} ` : ""}à ${String(o.pickup_slot || "").slice(0, 5)}`;
+  };
+  const FILTERS = [["all", "Toutes", () => true], ["active", "En cours", isActive], ["done", "Terminées", o => o.status === "recuperee"], ["cancelled", "Annulées", o => o.status === "annulee"]];
+  const shown = orders.filter(FILTERS.find(f => f[0] === filter)[2]);
+  const eur = (v) => `${parseFloat(v || 0).toFixed(2)} €`;
 
   return (
     <div className="fade-in narrow-page" style={{padding:"24px 20px"}}>
       <button className="back-btn" aria-label="Retour" onClick={onBack} style={{marginBottom:20}}><Ic n="back" s={20} c="#1E293B"/></button>
-      <h2 style={{fontFamily:"'Sora',sans-serif",fontSize:22,fontWeight:800,marginBottom:20}}>Mes commandes</h2>
+      <h2 style={{fontFamily:"'Sora',sans-serif",fontSize:22,fontWeight:800,marginBottom:6}}>Mes commandes</h2>
+      <p style={{fontSize:13,color:"#64748B",marginBottom:16}}>Toutes vos commandes, y compris celles qui ont été annulées.</p>
+
+      {!loading && orders.length > 0 && (
+        <div className="day-chips" role="tablist" aria-label="Filtrer les commandes" style={{marginBottom:16,flexWrap:"wrap",overflow:"visible"}}>
+          {FILTERS.map(([id, label, test]) => (
+            <button key={id} type="button" role="tab" aria-selected={filter === id} data-history-filter={id} className={`day-chip ${filter === id ? "active" : ""}`} onClick={() => setFilter(id)}>
+              {label} <span style={{opacity:.6,fontWeight:600}}>{orders.filter(test).length}</span>
+            </button>
+          ))}
+        </div>
+      )}
 
       {loading && <div style={{display:"flex",alignItems:"center",gap:10,padding:"40px 0",justifyContent:"center",color:"#64748B"}}><Ic n="loader" s={20} c="#FF6B2C"/> Chargement...</div>}
       {error  && <p style={{color:"#EF4444",fontSize:14}}>{error}</p>}
@@ -1786,36 +1893,56 @@ function HistoryPage({ user, onBack, onReorder, single = false }) {
           <p style={{fontSize:14,color:"#64748B"}}>Vos commandes passées apparaîtront ici.</p>
         </div>
       )}
+      {!loading && orders.length > 0 && shown.length === 0 && <p style={{textAlign:"center",padding:"30px 0",fontSize:14,color:"#64748B"}}>Aucune commande dans cette catégorie.</p>}
 
       <div style={{display:"flex",flexDirection:"column",gap:12}}>
-        {orders.map(order => {
+        {shown.map(order => {
           const items = order.items || order.order_items || [];
           const color = STATUS_COLOR[order.status] || "#6B7280";
           const label = STATUS_LABEL[order.status] || order.status;
+          const cancelled = order.status === "annulee", open = openId === order.id;
           return (
-            <div key={order.id} style={{background:"#fff",borderRadius:16,border:"1px solid #E2E8F0",padding:"16px",boxShadow:"0 2px 8px rgba(0,0,0,.04)"}}>
-              <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",marginBottom:8}}>
-                <div>
+            <div key={order.id} data-order={order.number} data-status={order.status} style={{background:"#fff",borderRadius:16,border:`1px solid ${cancelled ? "#FECACA" : "#E2E8F0"}`,padding:"16px",boxShadow:"0 2px 8px rgba(0,0,0,.04)"}}>
+              <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",gap:8,marginBottom:8}}>
+                <div style={{minWidth:0}}>
                   <p style={{fontFamily:"'Sora',sans-serif",fontWeight:800,fontSize:15}}>#{order.number || order.id?.toString().slice(0,8)}</p>
-                  <p style={{fontSize:11,color:"#94A3B8",marginTop:2}}>{formatDate(order.created_at)}</p>
+                  <p style={{fontSize:11,color:"#94A3B8",marginTop:2}}>Passée le {formatDate(order.created_at)}</p>
                 </div>
-                <span style={{fontSize:11,fontWeight:700,padding:"4px 10px",borderRadius:20,background:color+"1A",color}}>{order.status === "recuperee" && order.order_type === "livraison" ? "Livrée" : label}</span>
+                <span style={{flexShrink:0,fontSize:11,fontWeight:700,padding:"4px 10px",borderRadius:20,background:color+"1A",color}}>{order.status === "recuperee" && order.order_type === "livraison" ? "Livrée" : label}</span>
               </div>
               {!single && <p style={{fontSize:13,fontWeight:600,color:"#64748B",marginBottom:8}}>{order.restaurant_name || "Restaurant"}</p>}
+              {cancelled && (
+                <div data-cancel-proof style={{background:"#FEF2F2",border:"1px solid #FECACA",borderRadius:10,padding:"9px 12px",marginBottom:10,fontSize:12.5,lineHeight:1.5,color:"#991B1B"}}>
+                  <strong>{order.cancelled_by === "client" ? "Annulée par vous" : order.cancelled_by === "restaurant" ? "Annulée par le restaurant" : "Commande annulée"}</strong>
+                  {order.cancelled_at ? ` le ${formatDate(order.cancelled_at)}` : ""}.
+                  {order.payment_status === "remboursee" ? " Paiement par carte remboursé intégralement." : order.payment_status === "payee" ? " Remboursement à voir avec le restaurant." : " Rien n'a été débité."}
+                </div>
+              )}
               <div style={{display:"flex",flexWrap:"wrap",gap:6,marginBottom:10}}>
-                {items.slice(0,4).map((item,i)=>(
+                {items.slice(0, open ? items.length : 4).map((item,i)=>(
                   <span key={i} style={{fontSize:12,background:"#F8FAFC",borderRadius:8,padding:"3px 10px",fontWeight:500}}>
-                    {item.qty||item.quantity||1}× {item.name||item.item_name}
+                    {item.qty||item.quantity||1}× {item.name||item.item_name}{open ? ` · ${eur(item.subtotal ?? (parseFloat(item.price || 0) * (item.qty || 1)))}` : ""}
                   </span>
                 ))}
-                {items.length > 4 && <span style={{fontSize:12,color:"#94A3B8"}}>+{items.length-4} autres</span>}
+                {!open && items.length > 4 && <span style={{fontSize:12,color:"#94A3B8"}}>+{items.length-4} autres</span>}
               </div>
-              <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",paddingTop:10,borderTop:"1px solid #F1F5F9",gap:8,flexWrap:"wrap"}}>
-                <span style={{fontSize:12,color:"#64748B"}}>{order.order_type === "sur_place" ? "🪑 Sur place" : order.order_type === "livraison" ? "🛵 Livraison" : "🥡 À emporter"}{order.client_rating ? ` · ${"★".repeat(order.client_rating)}` : ""}{parseFloat(order.discount_amount) > 0 ? ` · 🎁 −${parseFloat(order.discount_amount).toFixed(2)} €` : ""}</span>
-                <div style={{display:"flex",alignItems:"center",gap:10}}>
-                  <span style={{fontFamily:"'Sora',sans-serif",fontWeight:800,fontSize:16,color:"#FF6B2C"}}>{parseFloat(order.total_price||0).toFixed(2)} €</span>
-                  {onReorder && order.restaurant && <button className="reorder-btn" onClick={() => onReorder(order)} style={{background:"#FF6B2C",color:"#fff",border:"none",borderRadius:10,padding:"10px 14px",fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:"inherit"}}>↻ Commander à nouveau</button>}
+              {open && (
+                <div data-order-detail style={{fontSize:12.5,color:"#475569",lineHeight:1.7,background:"#F8FAFC",borderRadius:10,padding:"10px 12px",marginBottom:10,overflowWrap:"anywhere"}}>
+                  <p>🕒 {pickupText(order)}</p>
+                  {order.delivery_address && <p>🛵 {order.delivery_address}{parseFloat(order.delivery_fee) > 0 ? ` · frais ${eur(order.delivery_fee)}` : ""}</p>}
+                  {parseFloat(order.discount_amount) > 0 && <p>🎁 {order.discount_label || "Remise"} : −{eur(order.discount_amount)}</p>}
+                  <p>{order.payment_status === "payee" ? "💳 Payée en ligne par carte" : order.payment_status === "remboursee" ? "↩ Paiement par carte remboursé" : order.payment_method_display ? `💶 Réglée : ${order.payment_method_display.toLowerCase()}` : cancelled ? "Aucun paiement" : `💶 Paiement ${order.order_type === "livraison" ? "à la livraison" : "au retrait"}`}</p>
+                  {order.note && <p>📝 {order.note}</p>}
                 </div>
+              )}
+              <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",paddingTop:10,borderTop:"1px solid #F1F5F9",gap:8,flexWrap:"wrap"}}>
+                <span style={{fontSize:12,color:"#64748B"}}>{order.order_type === "sur_place" ? "🪑 Sur place" : order.order_type === "livraison" ? "🛵 Livraison" : "🥡 À emporter"}{!open && isActive(order) ? ` · ${pickupText(order).replace(/^(Livraison|Retrait) /, "")}` : ""}{order.client_rating ? ` · ${"★".repeat(order.client_rating)}` : ""}{!open && parseFloat(order.discount_amount) > 0 ? ` · 🎁 −${parseFloat(order.discount_amount).toFixed(2)} €` : ""}</span>
+                <span style={{fontFamily:"'Sora',sans-serif",fontWeight:800,fontSize:16,color:cancelled?"#94A3B8":"#FF6B2C",textDecoration:cancelled?"line-through":"none"}}>{eur(order.total_price)}</span>
+              </div>
+              <div style={{display:"flex",gap:8,flexWrap:"wrap",marginTop:10}}>
+                <button type="button" className="hist-btn" aria-expanded={open} onClick={() => setOpenId(open ? null : order.id)}>{open ? "Masquer le détail" : "Voir le détail"}</button>
+                {isActive(order) && onTrack && <button type="button" className="hist-btn primary" data-track onClick={() => onTrack(order)}>Suivre en direct</button>}
+                {!isActive(order) && onReorder && order.restaurant && <button type="button" className="hist-btn primary reorder-btn" onClick={() => onReorder(order)}>↻ Commander à nouveau</button>}
               </div>
               {order.owner_reply && <div style={{marginTop:10,fontSize:12,background:"#F0FDF4",border:"1px solid #BBF7D0",borderRadius:8,padding:"8px 10px",color:"#166534"}}><strong>Réponse du restaurant :</strong> {order.owner_reply}</div>}
             </div>
@@ -2069,6 +2196,13 @@ const CSS = `
   .slots-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;}
   .slot-btn{padding:10px;border-radius:10px;border:1.5px solid var(--border);background:var(--white);font-size:13px;font-weight:700;cursor:pointer;transition:all .15s;font-family:'DM Sans',sans-serif;}
   .slot-btn.active{background:var(--primary);border-color:var(--primary);color:#fff;}
+  .day-chips{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;margin-bottom:10px;scrollbar-width:none;-webkit-overflow-scrolling:touch;}
+  .day-chips::-webkit-scrollbar{display:none;}
+  .day-chip{flex-shrink:0;min-height:40px;padding:8px 14px;border-radius:12px;border:1.5px solid var(--border);background:#fff;color:var(--text);font-family:inherit;font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap;}
+  .day-chip.active{border-color:var(--primary);background:var(--primary-l);color:var(--primary-d);}
+  .preorder-note{background:#EFF6FF;border:1px solid #BFDBFE;border-radius:12px;padding:10px 14px;margin-bottom:10px;color:#1E40AF;font-size:13px;line-height:1.5;}
+  .hist-btn{flex:1 1 140px;min-height:42px;padding:9px 12px;border-radius:10px;border:1.5px solid var(--border);background:#fff;color:var(--text);font-family:inherit;font-size:12.5px;font-weight:700;cursor:pointer;}
+  .hist-btn.primary{border-color:var(--primary);background:var(--primary);color:#fff;}
   .slots-empty{display:flex;flex-direction:column;align-items:center;gap:6px;padding:20px;background:#FEF9C3;border-radius:12px;border:1.5px solid #FDE68A;text-align:center;}
   .slots-empty span{font-size:28px;}
   .slots-empty p{font-size:14px;font-weight:700;color:#92400E;margin:0;}

@@ -48,7 +48,13 @@ export function ticketHTML(order, restaurant, kind = "kitchen") {
   const items = order.items || order.order_items || [];
   const created = order.created_at ? new Date(order.created_at) : new Date();
   const when = created.toLocaleString("fr-BE", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
-  const pickup = String(order.pickup_slot || "").slice(0, 5);
+  let pickup = String(order.pickup_slot || "").slice(0, 5);
+  // Commande passée à l'avance : le jour de retrait figure sur le ticket, devant l'heure
+  const placedDay = `${created.getFullYear()}-${String(created.getMonth() + 1).padStart(2, "0")}-${String(created.getDate()).padStart(2, "0")}`;
+  if (pickup && order.pickup_date && order.pickup_date > placedDay) {
+    const [y, m, d] = order.pickup_date.split("-").map(Number);
+    pickup = `${new Date(y, m - 1, d).toLocaleDateString("fr-BE", { weekday: "short", day: "2-digit", month: "2-digit" })} ${pickup}`;
+  }
   const type = TYPE[order.order_type] || order.order_type || "";
   const who = order.employee_name || order.created_by_name;
 

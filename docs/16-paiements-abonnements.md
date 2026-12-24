@@ -73,7 +73,7 @@ la tolérance dépassée, **les commandes en ligne sont suspendues** ; la caisse
 | Restaurant(s) | État de l'abonnement et du compte de paiement ; **Déclarer à jour** (offre, échéance, note : virement, offert…), **Suspendre**, **Arrêter l'abonnement par carte**, **Relire chez Stripe** |
 | Offres | Créer, modifier, retirer de la vente, supprimer |
 | Abonnements encaissés | Factures d'abonnement de chaque restaurant, lues chez Stripe : date, numéro (lien vers la facture), libellé, montant, état, total encaissé |
-| Derniers paiements des commandes par carte | Date, commande, montant, état |
+| Derniers paiements des commandes par carte | Date, commande, montant, état : **Payé**, **Remboursé**, **Paiement en cours** (le client est sur la page de paiement), **Abandonné par le client** (il l'a quittée sans payer : rien n'est débité, le restaurant ne voit jamais la commande) |
 
 - Les trois offres livrées (**Essentiel 39 €, Pro 69 €, Premium 119 €** par mois) sont des **exemples fictifs** à
   ajuster. Elles ne brident pas encore les fonctions : un restaurant à jour a accès à tout.
@@ -218,6 +218,9 @@ connectés (<https://dashboard.stripe.com/settings/payment_methods/connected_acc
   Les événements d'un compte connecté qui n'est pas celui de l'instance sont ignorés.
 - **Commande en attente de paiement** : elle réserve le stock et le créneau pendant 31 minutes au plus, reste invisible
   du restaurant et des statistiques, puis est annulée si le paiement n'arrive pas (stock et code promo rendus).
+  Si le même client repasse commande dans le restaurant, sa page de paiement précédente est fermée aussitôt (Stripe est
+  relu d'abord : un paiement abouti reste valable). Dans la console, la ligne passe de « Paiement en cours » à
+  « Abandonné par le client ».
 - **Paiement arrivé après un abandon** : remboursé automatiquement.
 - **Montants** : calculés par le serveur, jamais repris du navigateur. Sous 0,50 € (minimum de Stripe), la commande se
   règle sur place.

@@ -79,6 +79,8 @@ def notify_order_status(order):
     if not msg:
         return 0
     title, body = msg
+    if order.status == "annulee" and getattr(order, "cancelled_by", "") == "client":
+        body = "Votre commande #{num} chez {resto} est annulée, comme vous l'avez demandé."
     if order.status == "prete" and order.order_type == "livraison":
         title, body = "Commande prête 🛵", "Votre commande #{num} est prête, le livreur de {resto} part bientôt."
     ctx = {"resto": order.restaurant.name if order.restaurant else "Le restaurant", "num": order.number,
@@ -91,9 +93,9 @@ def notify_new_order(order):
     if not order.restaurant or not order.restaurant.owner_id:
         return 0
     n = sum(l.qty for l in order.items.all())
-    body = f"#{order.number} · {n} article(s) · {order.total_price} € · retrait {str(order.pickup_slot)[:5]}"
-    title = "Nouvelle commande 🔔"
+    body = f"#{order.number} · {n} article(s) · {order.total_price} € · {'livraison' if order.order_type == 'livraison' else 'retrait'} {order.pickup_label}"
+    title = "Commande à l'avance 📅" if order.is_preorder else "Nouvelle commande 🔔"
     brand = brand_context(order.restaurant)
     if brand["mode"] == "single":
-        title = f"{brand['app_name']} · Nouvelle commande 🔔"
-    return send_push(order.restaurant.owner, title, body, url="/dashboard", tag=f"new-{order.number}")
+        title = f"{brand['app_name']} · {title}"
+    return send_push(order.restaurant.owner, title, body, url="/dashboard#orders", tag=f"new-{order.number}")

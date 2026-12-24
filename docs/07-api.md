@@ -123,11 +123,11 @@ Champs en lecture d'un plat : `image_url`, `image_urls`, `photos`, `is_out_of_st
 | Méthode | Route | Accès | Effet |
 |---|---|---|---|
 | GET | `` | C | Ses commandes (client), celles de son restaurant (restaurateur), toutes (admin). Filtres `status, order_type, restaurant, pickup_date, client`, tri `created_at, pickup_slot, total_price`. |
-| POST | `` | C | `restaurant, order_type, pickup_date, pickup_slot, note, promo_code, delivery_address, delivery_postcode, items: [{menu_item_id, qty, options: [id]}]`. |
+| POST | `` | C | `restaurant, order_type, pickup_date, pickup_slot, note, promo_code, delivery_address, delivery_postcode, items: [{menu_item_id, qty, options: [id]}]`. `pickup_date` peut être un jour à venir (commande à l'avance), jusqu'à `preorder_days` jours du restaurant (0 = désactivé) et dans ses horaires de ce jour-là ; pour le jour même, le restaurant doit être ouvert, ou ouvrir plus tard dans la journée. |
 | GET | `{id}/` | C | Détail (visible selon le rôle). |
 | PUT / PATCH / DELETE | `{id}/` | | Refusés (405) : une commande évolue par ses actions. |
 | PATCH | `{id}/advance/` | O | Étape suivante ; `payment_method` (`especes`, `carte`, `""`) et `employee` facultatifs. Verrouillé contre le double clic. |
-| PATCH | `{id}/cancel/` | C / O | Client : seulement « nouvelle ». Restaurateur : jusqu'à « en cuisine ». Stock et promo restitués. |
+| PATCH | `{id}/cancel/` | C / O | Client : seulement « nouvelle ». Restaurateur : jusqu'à « en cuisine ». Stock et promo restitués. La commande garde `cancelled_at` et `cancelled_by` (`client` ou `restaurant`) ; un e-mail d'annulation part au client. |
 | POST | `{id}/rate/` | C | `{"rating": 1-5, "comment"}` une fois par commande récupérée. |
 | POST | `{id}/reply/` | O | `{"reply": "…"}` réponse publique (vide = retirer). |
 | POST | `counter/` | O | Vente comptoir : `{restaurant, items, payment_method, note, promo_code, employee}` ; créée au statut « récupérée ». |

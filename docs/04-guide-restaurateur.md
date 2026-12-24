@@ -55,7 +55,16 @@ activité de la semaine (commandes ou revenus), et « Vente comptoir ».
 
 ## Commandes
 
-Filtres : Actives, Nouvelles, Confirmées, En cuisine, Prêtes, En livraison, Terminées.
+Filtres : Actives, À l'avance, Nouvelles, Confirmées, En cuisine, Prêtes, En livraison,
+Terminées. En arrivant sur la page (menu, cloche, alerte « nouvelles commandes », notification
+du téléphone, bouton Retour), l'onglet **Actives** est toujours affiché, quel que soit le
+dernier onglet consulté.
+
+**Commandes à l'avance** : une commande passée pour un autre jour porte le badge bleu
+« 📅 Pour demain » (ou « Pour sam. 26 déc. ») et se range dans l'onglet **À l'avance**, triée
+par date ; elle ne se mêle pas au service du jour. L'accueil rappelle leur nombre et la
+prochaine échéance. Vous êtes prévenu dès la commande (notification « Commande à l'avance »)
+et pouvez la confirmer tout de suite ; le jour venu, elle rejoint l'onglet Actives.
 Chaque carte montre le numéro, l'état, le mode (sur place, emporter, livraison, comptoir),
 le client, l'heure de retrait, les articles avec options, la note, l'adresse de livraison et
 les frais le cas échéant.
@@ -66,7 +75,8 @@ un retrait, En livraison pour une livraison), le bouton demande le mode de paiem
 espèces, carte, ou « ne pas préciser ». Le paiement est enregistré dans le journal des ventes.
 
 **Annuler** est possible jusqu'à « En cuisine » inclus ; le stock réservé et le code promo
-sont restitués, le client est prévenu. Le client, lui, ne peut annuler que tant que la
+sont restitués, le client est prévenu (notification et e-mail). L'auteur et l'heure de
+l'annulation sont enregistrés et visibles par le client dans « Mes commandes ». Le client, lui, ne peut annuler que tant que la
 commande est « Nouvelle ».
 
 **Tickets** : « Cuisine » (articles, options, note, « LIVRER À ») et « Ticket client »
@@ -160,7 +170,11 @@ pas par l'application, qui ne peut faire aucun paiement. Détail : [15 · Connex
 - **Horaires** : par jour, ouvert ou fermé, heure d'ouverture et de fermeture (une
   fermeture après minuit est acceptée). « Enregistrer les horaires ».
 - **Temps de préparation et capacité** : temps de préparation moyen (premier créneau
-  proposé), nombre maximum de commandes par créneau (0 = illimité).
+  proposé), nombre maximum de commandes par créneau (vide = illimité).
+- **Commandes à l'avance (jours)** : jusqu'à combien de jours à l'avance vos clients peuvent
+  commander, même quand vous êtes fermé (7 par défaut, 30 au maximum). Ils ne peuvent choisir
+  qu'un jour et une heure couverts par vos horaires. **0 désactive** la commande à l'avance :
+  mettez 0 pendant vos congés, sinon des commandes pourraient arriver pour ces jours-là.
 - **Modes de commande et livraison** : sur place, à emporter, livraison ; frais fixes ou
   par zone de codes postaux, gratuité au-dessus d'un montant, commande minimum, jours et
   heures de livraison, message pour le client. Détails dans

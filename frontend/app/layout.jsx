@@ -4,6 +4,7 @@ import { BrandProvider } from "../lib/BrandContext";
 import { fetchBranding, brandMetadata, THEME_COLOR } from "../lib/brand";
 import PwaRegister from "./PwaRegister";
 import InputGuard from "./InputGuard";
+import ConfirmHost from "../lib/confirm";
 
 /**
  * Métadonnées lues depuis GET /api/v1/branding/ (revalidées toutes les 60 s) : titre d'onglet,
@@ -54,6 +55,7 @@ export default async function RootLayout({ children }) {
           <AuthProvider>
             <PwaRegister />
             <InputGuard />
+            <ConfirmHost />
             {children}
           </AuthProvider>
         </BrandProvider>

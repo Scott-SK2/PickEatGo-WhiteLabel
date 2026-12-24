@@ -124,6 +124,11 @@ class Order(models.Model):
     rated_at       = models.DateTimeField(null=True, blank=True)
     owner_reply    = models.TextField(blank=True, help_text="Réponse publique du restaurateur à l'avis")
     owner_reply_at = models.DateTimeField(null=True, blank=True)
+    # Annulation : qui et quand (preuve pour le client comme pour le restaurant)
+    BY_CLIENT, BY_RESTAURANT = "client", "restaurant"
+    cancelled_at = models.DateTimeField(null=True, blank=True)
+    cancelled_by = models.CharField(max_length=12, blank=True, default="",
+                                    choices=[(BY_CLIENT, "Le client"), (BY_RESTAURANT, "Le restaurant")])
     created_at  = models.DateTimeField(auto_now_add=True)
     updated_at  = models.DateTimeField(auto_now=True)
 
@@ -152,6 +157,23 @@ class Order(models.Model):
 
     def __str__(self):
         return f"#{self.number} — {self.restaurant} — {self.get_status_display()}"
+
+    @property
+    def is_preorder(self):
+        """Commande passée pour un autre jour que celui où elle a été enregistrée."""
+        from django.utils import timezone
+        placed = timezone.localtime(self.created_at).date() if self.created_at else timezone.localdate()
+        return bool(self.pickup_date and self.pickup_date > placed)
+
+    @property
+    def pickup_label(self):
+        """« 12:30 » pour aujourd'hui, « mer. 25/12 à 12:30 » pour un autre jour."""
+        from django.utils import timezone
+        slot = str(self.pickup_slot)[:5] if self.pickup_slot else "—"
+        if not self.pickup_date or self.pickup_date == timezone.localdate():
+            return slot
+        days = ["lun.", "mar.", "mer.", "jeu.", "ven.", "sam.", "dim."]
+        return f"{days[self.pickup_date.weekday()]} {self.pickup_date.strftime('%d/%m')} à {slot}"
 
     @property
     def subtotal(self):

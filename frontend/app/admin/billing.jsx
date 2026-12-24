@@ -12,6 +12,7 @@
  * L'éditeur ne touche jamais l'argent des commandes : il règle ce qui est permis et suit l'état des comptes.
  */
 import { useCallback, useEffect, useState } from "react";
+import { confirmDialog } from "../../lib/confirm";
 
 const day = (v) => v ? new Date(String(v).length === 10 ? `${v}T12:00:00` : v).toLocaleDateString("fr-BE", { day: "numeric", month: "long", year: "numeric" }) : "";
 const stamp = (v) => v ? new Date(v).toLocaleString("fr-BE", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "—";
@@ -113,11 +114,11 @@ export default function BillingAdmin({ get, post, patch, del, showToast }) {
   const setting = (field, value) => run(field, () => patch("/billing/admin/settings/", { [field]: value }), "Réglage enregistré ✓");
   const saveDays = (field) => { if (String(data.settings[field]) !== days[field]) setting(field, days[field]); };
   const savePlan = async (plan, f) => { if (await run("plan", () => plan ? patch(`/billing/admin/plans/${plan.id}/`, f) : post("/billing/admin/plans/", f), "Offre enregistrée ✓")) setEditing(null); };
-  const removePlan = (plan) => { if (window.confirm(`Supprimer l'offre « ${plan.name} » ?`)) run(`del-${plan.id}`, () => del(`/billing/admin/plans/${plan.id}/`), "Offre supprimée"); };
+  const removePlan = async (plan) => { if (await confirmDialog({ title: `Supprimer l'offre « ${plan.name} » ?`, confirm: "Supprimer", danger: true })) run(`del-${plan.id}`, () => del(`/billing/admin/plans/${plan.id}/`), "Offre supprimée"); };
   const act = (r, action, body, done) => run(`${action}-${r.id}`, () => post(`/billing/admin/restaurants/${r.id}/subscription/`, { action, ...body }), done);
   const grant = async (r, f) => { if (await act(r, "grant", f, "Abonnement déclaré à jour ✓")) setGranting(null); };
-  const suspend = (r) => { if (window.confirm(`Suspendre l'abonnement de ${r.name} ?\n\nIl ne sera plus à jour dès maintenant.${data.settings.subscription_enforced ? " Ses commandes en ligne seront suspendues après le délai de tolérance." : ""}`)) act(r, "suspend", {}, "Abonnement suspendu"); };
-  const stop = (r) => { if (window.confirm(`Arrêter tout de suite l'abonnement par carte de ${r.name} ?\n\nPlus aucun prélèvement n'aura lieu.`)) act(r, "cancel", {}, "Abonnement par carte arrêté"); };
+  const suspend = async (r) => { if (await confirmDialog({ title: `Suspendre l'abonnement de ${r.name} ?`, message: `Il ne sera plus à jour dès maintenant.${data.settings.subscription_enforced ? " Ses commandes en ligne seront suspendues après le délai de tolérance." : ""}`, confirm: "Suspendre", danger: true })) act(r, "suspend", {}, "Abonnement suspendu"); };
+  const stop = async (r) => { if (await confirmDialog({ title: `Arrêter tout de suite l'abonnement par carte de ${r.name} ?`, message: "Plus aucun prélèvement n'aura lieu.", confirm: "Arrêter l'abonnement", danger: true })) act(r, "cancel", {}, "Abonnement par carte arrêté"); };
 
   if (error) return <div className="card"><p style={{ color: "#DC2626", fontWeight: 600 }}>⚠️ {error}</p></div>;
   if (!data) return <div className="card"><p style={{ color: "#64748B" }}>Chargement…</p></div>;
@@ -255,13 +256,14 @@ export default function BillingAdmin({ get, post, patch, del, showToast }) {
       {/* ── Paiements ── */}
       <div className="card">
         <div className="card-hd"><h3 className="card-title">Derniers paiements des commandes par carte</h3></div>
+        {payments.some(p => p.status === "pending" || p.status === "cancelled") && <p className="ba-hint" style={{ marginBottom: 10 }}>« Paiement en cours » : le client est sur la page de paiement. S'il la quitte sans payer, la ligne passe à « Abandonné par le client » (au plus tard après 30 minutes) : rien n'est débité et le restaurant ne voit jamais la commande.</p>}
         {payments.length === 0 ? <p className="ba-text">Aucun paiement par carte pour l'instant.</p> : (
           <div className="ba-table-wrap"><table className="ba-table">
             <thead><tr><th>Date</th><th>Commande</th>{restaurants.length > 1 && <th>Restaurant</th>}<th style={{ textAlign: "right" }}>Montant</th><th>État</th></tr></thead>
             <tbody>{payments.map(p => (
               <tr key={p.id}><td>{stamp(p.paid_at || p.created_at)}</td><td>#{p.order_number}</td>{restaurants.length > 1 && <td>{p.restaurant}</td>}
                 <td style={{ textAlign: "right", fontWeight: 700 }}>{euro(p.amount)}</td>
-                <td><Pill tone={p.status === "paid" ? "green" : p.status === "refunded" ? "grey" : "yellow"}>{p.status_display}</Pill>{!p.livemode && <span className="ba-hint"> test</span>}</td></tr>
+                <td><Pill tone={p.status === "paid" ? "green" : p.status === "pending" ? "yellow" : "grey"}>{p.status_display}</Pill>{!p.livemode && <span className="ba-hint"> test</span>}</td></tr>
             ))}</tbody>
           </table></div>
         )}

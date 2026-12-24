@@ -268,11 +268,18 @@ def admin_restaurant_payload(restaurant):
             "paid_orders": paid["n"] or 0, "paid_total": f"{(paid['total'] or Decimal('0')):.2f}"}
 
 
+# « En attente » ne disait pas ce qui se passe : le client est sur la page de paiement, ou l'a quittée sans payer
+PAYMENT_LABELS = {OrderPayment.PENDING: "Paiement en cours", OrderPayment.CANCELLED: "Abandonné par le client"}
+
+
 def admin_payload():
     cfg = BillingSettings.load()
     restaurants = scope_restaurants(Restaurant.objects.select_related("owner")).order_by("name")
-    payments = (OrderPayment.objects.filter(restaurant__in=restaurants).exclude(status=OrderPayment.CANCELLED)
-                .select_related("order", "restaurant")[:50])
+    try:
+        services.reconcile_stale_payments()             # pages de paiement quittées sans retour : relues chez Stripe, fermées si expirées
+    except Exception:                                   # l'écran ne doit pas dépendre de Stripe
+        log.exception("Console : rattrapage des paiements en attente impossible")
+    payments = OrderPayment.objects.filter(restaurant__in=restaurants).select_related("order", "restaurant")[:50]
     return {
         "stripe": stripe_payload(fresh=True),
         "settings": {"card_payments_enabled": cfg.card_payments_enabled, "subscription_enforced": cfg.subscription_enforced,
@@ -280,7 +287,7 @@ def admin_payload():
         "plans": [{**services.plan_payload(p), "subscribers": p.subscriptions.count()} for p in Plan.objects.all()],
         "restaurants": [admin_restaurant_payload(r) for r in restaurants],
         "payments": [{"id": str(p.id), "order_number": p.order.number, "restaurant": p.restaurant.name, "amount": f"{p.amount:.2f}",
-                      "status": p.status, "status_display": p.get_status_display(), "livemode": p.livemode,
+                      "status": p.status, "status_display": PAYMENT_LABELS.get(p.status, p.get_status_display()), "livemode": p.livemode,
                       "created_at": p.created_at, "paid_at": p.paid_at, "refunded_at": p.refunded_at} for p in payments],
     }
 

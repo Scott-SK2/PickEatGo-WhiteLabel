@@ -44,9 +44,10 @@ class OrderSerializer(serializers.ModelSerializer):
             "payment_method","payment_method_display","payment_status","created_by","created_by_name","employee","employee_name",
             "pickup_slot","pickup_date","note",
             "total_price","subtotal","discount_amount","discount_label","loyalty_reward","delivery_address","delivery_postcode","delivery_fee",
-            "client_rating","client_comment","owner_reply","owner_reply_at","items","created_at","updated_at",
+            "client_rating","client_comment","owner_reply","owner_reply_at","items","cancelled_at","cancelled_by","created_at","updated_at",
         ]
         read_only_fields = ["id","number","total_price","subtotal","discount_amount","discount_label","loyalty_reward","delivery_fee","payment_status",
+                            "cancelled_at","cancelled_by",
                             "client_rating","client_comment","owner_reply","owner_reply_at","created_at","updated_at"]
 
     def get_client_name(self, obj):
@@ -149,8 +150,7 @@ class OrderCreateSerializer(serializers.ModelSerializer):
         from apps.billing import services as billing
         if billing.ordering_blocked(restaurant):
             raise serializers.ValidationError("Les commandes en ligne sont momentanément indisponibles pour ce restaurant.")
-        if not restaurant.is_open_now:
-            raise serializers.ValidationError(f"Ce restaurant est actuellement fermé ({restaurant.open_status.lower()}).")
+        self._check_opening(restaurant, data)
         online = billing.online_payment_state(restaurant)
         if data.get("pay_online") and not online["enabled"]:
             raise serializers.ValidationError({"pay_online": "Le paiement par carte n'est pas disponible pour ce restaurant."})
@@ -188,6 +188,35 @@ class OrderCreateSerializer(serializers.ModelSerializer):
                     "Ce créneau est complet. Veuillez choisir un autre horaire."
                 )
         return data
+
+    @staticmethod
+    def _check_opening(restaurant, data):
+        """
+        Commande pour tout de suite : le restaurant doit être ouvert.
+        Commande à l'avance (plus tard dans la journée avant l'ouverture, ou un autre jour) : acceptée même restaurant fermé,
+        si le restaurant le permet et que ses horaires couvrent le jour et l'heure choisis.
+        """
+        from datetime import datetime
+        day, slot = data.get("pickup_date"), data.get("pickup_slot")
+        today = timezone.localdate()
+        ahead = (day - today).days if day else 0
+        if ahead <= 0:
+            if restaurant.is_open_now:
+                return
+            closed = f"Ce restaurant est actuellement fermé ({restaurant.open_status.lower()})."
+            # Avant l'ouverture du jour : on peut déjà commander pour le service à venir
+            opens_later = restaurant.is_open and restaurant.preorder_days and day == today and slot \
+                and timezone.make_aware(datetime.combine(day, slot)) > timezone.localtime() and restaurant.serves_at(day, slot)[0]
+            if opens_later:
+                return
+            raise serializers.ValidationError(closed + (" Vous pouvez commander à l'avance pour un autre jour." if restaurant.preorder_days else ""))
+        if not restaurant.preorder_days:
+            raise serializers.ValidationError({"pickup_date": "Ce restaurant ne prend pas de commande à l'avance."})
+        if ahead > restaurant.preorder_days:
+            raise serializers.ValidationError({"pickup_date": f"Ce restaurant prend les commandes jusqu'à {restaurant.preorder_days} jour(s) à l'avance."})
+        ok, why = restaurant.serves_at(day, slot)
+        if not ok:
+            raise serializers.ValidationError({"pickup_slot": why})
 
     @transaction.atomic
     def create(self, validated_data):

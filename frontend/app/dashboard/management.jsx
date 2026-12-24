@@ -8,6 +8,7 @@ import { Fragment, useState, useEffect, useCallback, useMemo } from "react";
 import { get, post, patch, downloadFile, money, qty, todayISO, shiftISO, fmtDate, fmtDateTime,
          Ic, PAYMENT_LABELS, REASON_LABELS, REASON_COLORS } from "./shared";
 import { IngredientsPage } from "./ingredients";
+import { confirmDialog } from "../../lib/confirm";
 
 // ─── Paramètres : comptabilité (taux de TVA, comptable, rapport mensuel) ──────
 const prevMonthISO = () => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; };
@@ -46,7 +47,7 @@ export function AccountingCard({ restaurant, setRestaurant, showToast }) {
   const sendMonth = async () => {
     const email = form.accountant_email.trim();
     if (!email) { showToast("Indiquez d'abord l'e-mail de votre comptable", "error"); return; }
-    if (!confirm(`Envoyer le rapport de ${month} à ${email} ?`)) return;
+    if (!(await confirmDialog({ title: `Envoyer le rapport de ${month} ?`, message: `Il sera envoyé à ${email}.`, confirm: "Envoyer" }))) return;
     setBusy("send");
     try { const r = await post("/orders/accounting/send/", { restaurant: restaurant.id, month, email }); showToast(r.detail || "Rapport envoyé ✓"); }
     catch (e) { showToast(e.message, "error"); }
@@ -114,10 +115,17 @@ export function PaymentChooser({ onPick, onCancel, saving }) {
 }
 
 // ─── Centre de notifications (cloche) ────────────────────────────────────────
+/** « ven. 26/12 à » devant l'heure quand la commande est pour un autre jour ; vide pour aujourd'hui. */
+function aheadLabel(o) {
+  if (!o.pickup_date || o.pickup_date <= todayISO()) return "";
+  const [y, m, d] = o.pickup_date.split("-").map(Number);
+  return `${new Date(y, m - 1, d).toLocaleDateString("fr-BE", { weekday: "short", day: "numeric", month: "short" })} à `;
+}
+
 export function NotificationsPanel({ newOrders, alerts, ingredientAlerts = { out: [], low: [] }, onGo, onClose }) {
   const items = [
     ...newOrders.map(o => ({ key: `o${o.id}`, color: "#3B82F6", page: "orders",
-      title: `Nouvelle commande #${o.number}`, sub: `${o.client_name || "Client"} · ${money(o.total_price)} · retrait ${String(o.pickup_slot || "").slice(0, 5)}` })),
+      title: `${aheadLabel(o) ? "Commande à l'avance" : "Nouvelle commande"} #${o.number}`, sub: `${o.client_name || "Client"} · ${money(o.total_price)} · ${o.order_type === "livraison" ? "livraison" : "retrait"} ${aheadLabel(o)}${String(o.pickup_slot || "").slice(0, 5)}` })),
     ...alerts.out.map(i => ({ key: `out${i.id}`, color: "#EF4444", page: "stock", title: `${i.name} — épuisé`,
       sub: i.limited_by && i.portions_available === 0 ? `Retiré de la carte : plus de ${i.limited_by}.` : "Retiré de la carte. Réapprovisionnez pour le remettre." })),
     ...alerts.low.map(i => ({ key: `low${i.id}`, color: "#F59E0B", page: "stock", title: `${i.name} — plus que ${i.effective_stock ?? i.stock_qty}`,
@@ -310,7 +318,7 @@ export function SalesPage({ restaurant, showToast, refreshKey = 0 }) {
   };
   const sendToAccountant = async () => {
     if (!restaurant.accountant_email) { showToast("Renseignez l'e-mail de votre comptable dans Paramètres → Comptabilité", "error"); return; }
-    if (!confirm(`Envoyer le rapport comptable du ${fmtDate(from)} au ${fmtDate(to)} à ${restaurant.accountant_email} ?`)) return;
+    if (!(await confirmDialog({ title: "Envoyer le rapport comptable ?", message: `Période du ${fmtDate(from)} au ${fmtDate(to)}, envoyé à ${restaurant.accountant_email}.`, confirm: "Envoyer" }))) return;
     setSending(true);
     try { const r = await post("/orders/accounting/send/", { restaurant: restaurant.id, from, to }); showToast(r.detail || "Rapport envoyé ✓"); }
     catch (e) { showToast(e.message, "error"); }
@@ -325,7 +333,7 @@ export function SalesPage({ restaurant, showToast, refreshKey = 0 }) {
   };
 
   const closeDay = async () => {
-    if (!confirm(`Clôturer la journée du ${fmtDate(closureDate)} ? Les totaux seront figés.`)) return;
+    if (!(await confirmDialog({ title: `Clôturer la journée du ${fmtDate(closureDate)} ?`, message: "Les totaux seront figés.", confirm: "Clôturer" }))) return;
     setClosing(true);
     try { await post("/orders/closures/", { restaurant: restaurant.id, date: closureDate, note: closureNote }); showToast("Journée clôturée ✓"); setClosureNote(""); loadClosures(); }
     catch (e) { showToast(e.message, "error"); }
@@ -610,7 +618,7 @@ export function StockPage({ restaurant, menu, onMenuItemChange, ingredients = []
     setThresholdEdit(t => { const n = { ...t }; delete n[item.id]; return n; });
   };
   const untrack = async (item) => {
-    if (!confirm(`Ne plus suivre le stock de « ${item.name} » ?`)) return;
+    if (!(await confirmDialog({ title: `Ne plus suivre le stock de « ${item.name} » ?`, confirm: "Ne plus suivre", danger: true }))) return;
     try { const r = await post(`/menus/items/${item.id}/stock/`, { track: false }); onMenuItemChange(r.item); showToast("Suivi désactivé"); }
     catch (e) { showToast(e.message, "error"); }
   };

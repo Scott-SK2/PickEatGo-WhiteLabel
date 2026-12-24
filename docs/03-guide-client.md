@@ -48,9 +48,14 @@ actuelle est dans ses horaires du jour. L'heure de référence est celle de Brux
 1. **Comment souhaitez-vous être servi ?** Sur place, à emporter ou livraison, selon ce que
    propose le restaurant. En livraison : adresse complète et code postal obligatoires ; les
    frais, le minimum de commande et les créneaux de livraison s'affichent aussitôt.
-2. **Heure de retrait** (ou de livraison souhaitée) : liste des créneaux possibles, à partir
-   du temps de préparation moyen, jusqu'à la fermeture. Un plat à horaire limité impose son
-   propre créneau.
+2. **Jour et heure de retrait** (ou de livraison souhaitée) : liste des créneaux possibles, à
+   partir du temps de préparation moyen, jusqu'à la fermeture. Un plat à horaire limité impose
+   son propre créneau.
+   **Commande à l'avance** : si le restaurant est fermé (ou s'il n'y a plus d'horaire
+   aujourd'hui), le panier propose les jours suivants — « Demain », « sam. 26 déc. »… — dans la
+   limite fixée par le restaurant (7 jours par défaut). On choisit le jour puis l'heure, parmi
+   les horaires d'ouverture de ce jour-là ; le restaurant est prévenu tout de suite. Le bouton
+   de l'accueil devient alors « Commander à l'avance ».
 3. **Note pour le restaurant** : allergie, préférence.
 4. **Code promo** : saisir puis « Appliquer ». La remise est recalculée si le panier change.
 5. **Carte de fidélité** : la progression s'affiche ; quand la récompense est prête, elle
@@ -66,7 +71,8 @@ Le paiement se fait à la remise ou à la livraison, en espèces ou par carte.
 L'écran de suivi affiche le numéro de commande et les étapes : Nouvelle → Confirmée →
 En cuisine → Prête → Récupérée (et « En livraison » avant « Livrée » pour une livraison).
 Il se met à jour en direct. Tant que la commande est « Nouvelle », un bouton permet de
-l'**annuler**. Quand elle est prête, le message « Votre commande est prête ! » s'affiche ;
+l'**annuler** (une fenêtre demande confirmation ; un paiement par carte est remboursé
+intégralement). L'annulation est confirmée par e-mail et reste visible dans « Mes commandes ». Quand elle est prête, le message « Votre commande est prête ! » s'affiche ;
 si les notifications sont activées, l'appareil reçoit aussi une alerte, application fermée.
 
 Le suivi reste disponible après un rechargement et depuis la pastille « #numéro » de la
@@ -76,8 +82,15 @@ barre du haut.
 
 - **Noter** : de 1 à 5 étoiles avec un commentaire facultatif, une seule fois par commande.
   La note alimente la moyenne du restaurant ; le restaurateur peut répondre publiquement.
-- **Mes commandes** (profil) : historique avec détail des articles ; « Commander à nouveau »
-  recompose le panier avec ce qui est encore disponible et signale les plats manquants.
+- **Mes commandes** (profil, ou « Voir mes commandes » après une annulation) : toutes les
+  commandes, y compris **annulées**, avec les filtres Toutes / En cours / Terminées / Annulées.
+  Une commande annulée indique **qui l'a annulée** (vous ou le restaurant), **le jour et
+  l'heure**, et ce qu'il est advenu du paiement (remboursé, ou rien de débité) : c'est la trace
+  à conserver en cas de question. « Voir le détail » affiche le jour et l'heure de retrait, les
+  prix, la remise, le paiement et la note. « Suivre en direct » rouvre le suivi d'une commande
+  en cours ; « Commander à nouveau » recompose le panier avec ce qui est encore disponible.
+  Une commande dont le paiement par carte n'a jamais abouti n'apparaît pas : elle n'a jamais
+  été transmise au restaurant.
 
 ## Notifications sur l'appareil
 
