@@ -10,12 +10,13 @@ import { SalesWithBank, BANK_CSS } from "./bank";
 import { InstallButton, InstallBanner, INSTALL_CSS } from "../single";
 import { registerServiceWorker } from "../../lib/push";
 import Lightbox from "../Lightbox";
-import { openState, localNow } from "../../lib/hours";
+import { openState, localNow, todayLocalISO } from "../../lib/hours";
 import { API, get, post, patch, put, del, upload, money, todayISO, Ic, STATUS_CONFIG, TYPE_LABELS, PAYMENT_LABELS, UNIT_LABELS, nextStep, payStep, statusLabel } from "./shared";
 import { StockPage, CustomersPage, CounterSaleModal, NotificationsPanel, ActivityChart, PaymentChooser, AccountingCard } from "./management";
 import MyAppCard from "./myapp";
 import { useBilling, SubscriptionBanner, PaymentsCard, SubscriptionCard, BILLING_CSS } from "./billing";
 import { useBrand } from "../../lib/BrandContext";
+import { confirmDialog } from "../../lib/confirm";
 
 // Types de cuisine proposés (mode mono-restaurant : la cuisine se modifie depuis « Profil restaurant »)
 const CUISINES = [
@@ -167,6 +168,18 @@ function StaffPinModal({restaurant,employees,purpose="enter",onClose,onConfirm})
   );
 }
 
+/** Commande prévue pour un autre jour qu'aujourd'hui (passée à l'avance). */
+const isAhead = (o) => !!o.pickup_date && o.pickup_date > todayLocalISO();
+/** « demain », « ven. 26 déc. » ; vide si la commande est pour aujourd'hui. */
+function aheadDay(o) {
+  if (!isAhead(o)) return "";
+  const [y,m,d] = o.pickup_date.split("-").map(Number), day = new Date(y,m-1,d);
+  const t = localNow(); t.setHours(0,0,0,0);
+  return Math.round((day-t)/86400000)===1 ? "demain" : day.toLocaleDateString("fr-BE",{weekday:"short",day:"numeric",month:"short"});
+}
+/** Heure de retrait, précédée du jour quand ce n'est pas aujourd'hui. */
+const pickupText = (o) => `${aheadDay(o)?aheadDay(o)+" à ":""}${String(o.pickup_slot||"—").slice(0,5)}`;
+
 function StaffView({orders,onAdvance,onExit,onCounterSale,onPrint,restaurantName,staffUser}) {
   const [liveTime,setLiveTime]=useState(new Date());
   useEffect(()=>{const t=setInterval(()=>setLiveTime(new Date()),1000);return()=>clearInterval(t);},[]);
@@ -201,7 +214,7 @@ function StaffView({orders,onAdvance,onExit,onCounterSale,onPrint,restaurantName
                   <div className="staff-card-header">
                     <span className="staff-order-id">#{o.number||o.id}</span>
                     <span className="staff-client">{o.client_name||"Client"}</span>
-                    <span className="staff-time-badge">⏱ {o.pickup_slot||"—"}</span>
+                    <span className="staff-time-badge" style={isAhead(o)?{background:"#DBEAFE",color:"#1D4ED8"}:{}}>{isAhead(o)?"📅":"⏱"} {pickupText(o)}</span>
                   </div>
                   <div className="staff-items">
                     {items.map((item,i)=><p key={i} className="staff-item"><span className="staff-qty">{item.qty||1}×</span> {item.name||item.item_name}</p>)}
@@ -239,7 +252,7 @@ function PlaceGalleryCard({restaurant,setRestaurant,showToast,onView}) {
     try{ let r; for(const f of list){ if(f.size>5*1024*1024){showToast(`${f.name} : trop grande (max 5 MB)`,"error");continue;} const fd=new FormData(); fd.append("image",f); r=await upload(`/restaurants/${restaurant.id}/photos/`,fd); } if(r) apply(r); showToast("Photo(s) ajoutée(s) ✓"); }
     catch(e){showToast(e.message,"error");} finally{setBusy(false);}
   };
-  const remove=async(ph)=>{ if(!confirm("Retirer cette photo ?"))return; try{ apply(await del(`/restaurants/${restaurant.id}/photos/${ph.id}/`)); }catch(e){showToast(e.message,"error");} };
+  const remove=async(ph)=>{ if(!(await confirmDialog({title:"Retirer cette photo ?",confirm:"Retirer",danger:true})))return; try{ apply(await del(`/restaurants/${restaurant.id}/photos/${ph.id}/`)); }catch(e){showToast(e.message,"error");} };
   const setBanner=async(ph)=>{ try{ apply(await post(`/restaurants/${restaurant.id}/photos/${ph.id}/`,{})); showToast("Bannière mise à jour ✓"); }catch(e){showToast(e.message,"error");} };
   const saveCaption=async(ph)=>{ const c=captionEdit[ph.id]; if(c===undefined||c===(ph.caption||""))return; try{ apply(await patch(`/restaurants/${restaurant.id}/photos/${ph.id}/`,{caption:c})); }catch(e){showToast(e.message,"error");} setCaptionEdit(t=>{const n={...t};delete n[ph.id];return n;}); };
   return (
@@ -383,7 +396,7 @@ function MarketingCard({restaurant,setRestaurant,showToast}) {
     }catch(e){showToast(e.message,"error");} finally{setSaving(false);}
   };
   const toggle=async(pc)=>{ try{ const r=await patch(`/orders/promos/${pc.id}/`,{is_active:!pc.is_active}); setPromos(p=>p.map(x=>x.id===r.id?r:x)); }catch(e){showToast(e.message,"error");} };
-  const remove=async(pc)=>{ if(!confirm(`Supprimer le code ${pc.code} ?`))return; try{ await del(`/orders/promos/${pc.id}/`); setPromos(p=>p.filter(x=>x.id!==pc.id)); }catch(e){showToast(e.message,"error");} };
+  const remove=async(pc)=>{ if(!(await confirmDialog({title:`Supprimer le code ${pc.code} ?`,confirm:"Supprimer",danger:true})))return; try{ await del(`/orders/promos/${pc.id}/`); setPromos(p=>p.filter(x=>x.id!==pc.id)); }catch(e){showToast(e.message,"error");} };
   const fmt=(d)=>d?new Date(d+"T00:00:00").toLocaleDateString("fr-BE",{day:"2-digit",month:"2-digit"}):null;
   return (
     <>
@@ -473,7 +486,7 @@ function TeamCard({restaurant,employees,setEmployees,showToast}) {
     catch(err){showToast(err.message,"error");}
   };
   const remove=async(e)=>{
-    if(!confirm(`Supprimer ${e.name} de l'équipe ?`))return;
+    if(!(await confirmDialog({title:`Supprimer ${e.name} de l'équipe ?`,confirm:"Supprimer",danger:true})))return;
     try{ await del(`/restaurants/employees/${e.id}/`); setEmployees(p=>p.filter(x=>x.id!==e.id)); showToast("Membre supprimé"); }
     catch(err){showToast(err.message,"error");}
   };
@@ -582,6 +595,7 @@ export default function RestaurantDashboard() {
   const [savingHours,setSavingHours] = useState(false);
   const [prepTime,setPrepTime]       = useState(15);
   const [maxPerSlot,setMaxPerSlot]   = useState("");
+  const [preorderDays,setPreorderDays] = useState(7);
   const [savingTiming,setSavingTiming] = useState(false);
   const [newCatName,setNewCatName]     = useState("");
   // Gestion : statistiques réelles, encaissement comptoir, notifications, paiement à la remise
@@ -606,6 +620,7 @@ export default function RestaurantDashboard() {
       setRestaurant(resto); setIsOpen(resto?.is_open||false); setHours(initHours(resto?.hours||[]));
       setPrepTime(resto?.prep_time_avg||15);
       setMaxPerSlot(resto?.max_orders_per_slot ?? "");
+      setPreorderDays(resto?.preorder_days ?? 7);
       setReceiptForm({vat_number:resto?.vat_number||"",receipt_footer:resto?.receipt_footer||""});
     } catch(err){showToast(err.message,"error");}
     finally{setLoading(false);}
@@ -666,11 +681,26 @@ export default function RestaurantDashboard() {
   const ingAlerts    = { out: ingredients.filter(i=>i.is_out_of_stock), low: ingredients.filter(i=>i.is_low_stock) };
   const alertsCount  = stockAlerts.out.length+stockAlerts.low.length+ingAlerts.out.length+ingAlerts.low.length;
   const notifCount   = newOrders.length+alertsCount;
-  const filteredOrders = orders.filter(o=>{
-    if(orderFilter==="active") return !["recuperee","annulee"].includes(o.status);
+  // Commandes passées à l'avance : à part des commandes du jour, pour ne pas encombrer le service en cours
+  const aheadOrders  = activeOrders.filter(isAhead).sort((a,b)=>`${a.pickup_date} ${a.pickup_slot}`.localeCompare(`${b.pickup_date} ${b.pickup_slot}`));
+  const todayActive  = activeOrders.filter(o=>!isAhead(o));
+  const filteredOrders = orderFilter==="ahead" ? aheadOrders : orders.filter(o=>{
+    if(orderFilter==="active") return !["recuperee","annulee"].includes(o.status)&&!isAhead(o);
     if(orderFilter==="done")   return ["recuperee","annulee"].includes(o.status);
     return o.status===orderFilter;
   });
+  // Arriver sur « Commandes » (menu, cloche, bouton Retour, notification) montre toujours les commandes à traiter,
+  // pas le dernier onglet consulté (« Terminées »…).
+  const wantedFilter = useRef(null);
+  const goOrders = (filter="active")=>{ wantedFilter.current=filter; setOrderFilter(filter); setPage("orders"); };
+  useEffect(()=>{ if(page==="orders"){ setOrderFilter(wantedFilter.current||"active"); wantedFilter.current=null; } },[page]);
+  // Clic sur la notification « Nouvelle commande » du téléphone, tableau de bord déjà ouvert : commandes à traiter
+  useEffect(()=>{
+    if(typeof navigator==="undefined"||!("serviceWorker" in navigator)) return;
+    const onMessage=(e)=>{ if(e.data&&e.data.type==="pickeatgo-open"&&String(e.data.url||"").includes("#orders")){ loadOrders(); goOrders(); } };
+    navigator.serviceWorker.addEventListener("message",onMessage);
+    return()=>navigator.serviceWorker.removeEventListener("message",onMessage);
+  },[loadOrders]); // eslint-disable-line react-hooks/exhaustive-deps
   const menuCategories = [...new Set(menu.map(i=>i.category_name||"Menu"))];
 
   const [advancingId,setAdvancingId]=useState(null);       // anti double-tap : une seule étape à la fois
@@ -688,7 +718,7 @@ export default function RestaurantDashboard() {
   };
   const cancelOrder = async(id)=>{
     const paid = orders.find(o=>o.id===id)?.payment_status==="payee";
-    if(paid && !window.confirm("Cette commande a été payée par carte.\n\nL'annuler rembourse intégralement le client. Continuer ?")) return;
+    if(paid && !(await confirmDialog({title:"Annuler cette commande payée par carte ?",message:"Le client est remboursé intégralement.",confirm:"Annuler et rembourser",cancel:"Garder la commande",danger:true}))) return;
     try { const r=await patch(`/orders/${id}/cancel/`,{}); setOrders(p=>p.map(o=>o.id===id?{...o,status:"annulee",payment_status:r.payment_status??o.payment_status}:o)); showToast(r.refunded?"Commande annulée, client remboursé":"Commande annulée"); loadMenu(); bump(); }
     catch(err){showToast(err.message,"error");}
   };
@@ -705,12 +735,14 @@ export default function RestaurantDashboard() {
     if(!restaurant)return;
     const prep = Math.max(1, parseInt(prepTime)||15);
     const maxVal = maxPerSlot === "" ? null : Math.max(1, parseInt(maxPerSlot)||1);
+    const ahead = Math.min(30, Math.max(0, parseInt(preorderDays)||0));
     setSavingTiming(true);
     try {
-      const r=await patch(`/restaurants/${restaurant.id}/`,{prep_time_avg:prep,max_orders_per_slot:maxVal});
-      setRestaurant(prev=>({...prev,prep_time_avg:r.prep_time_avg,max_orders_per_slot:r.max_orders_per_slot}));
+      const r=await patch(`/restaurants/${restaurant.id}/`,{prep_time_avg:prep,max_orders_per_slot:maxVal,preorder_days:ahead});
+      setRestaurant(prev=>({...prev,prep_time_avg:r.prep_time_avg,max_orders_per_slot:r.max_orders_per_slot,preorder_days:r.preorder_days}));
       setPrepTime(r.prep_time_avg);
       setMaxPerSlot(r.max_orders_per_slot ?? "");
+      setPreorderDays(r.preorder_days ?? ahead);
       showToast("Paramètres mis à jour ✓");
     } catch(err){showToast(err.message,"error");}
     finally{setSavingTiming(false);}
@@ -737,7 +769,7 @@ export default function RestaurantDashboard() {
     catch(err){togglingRef.current.delete(item.id);showToast(err.message,"error");}
   };
   const deleteItem = async(id)=>{
-    if(!confirm("Supprimer ce plat ?"))return;
+    if(!(await confirmDialog({title:"Supprimer ce plat ?",confirm:"Supprimer",danger:true})))return;
     try { await del(`/menus/items/${id}/`); setMenu(p=>p.filter(i=>i.id!==id)); showToast("Plat supprimé"); }
     catch(err){showToast(err.message,"error");}
   };
@@ -891,7 +923,7 @@ export default function RestaurantDashboard() {
         </div>
         <nav className="sb-nav">
           {NAV.map(item=>(
-            <button key={item.id} className={`sb-item ${page===item.id?"active":""}`} onClick={()=>{if(item.id==="staff")setShowStaffPin("enter");else setPage(item.id);}}>
+            <button key={item.id} className={`sb-item ${page===item.id?"active":""}`} onClick={()=>{if(item.id==="staff")setShowStaffPin("enter");else if(item.id==="orders")goOrders();else setPage(item.id);}}>
               <span className="sb-icon"><Ic n={item.icon} s={18} c={page===item.id?"#fff":"#94A3B8"}/></span>
               {sidebarOpen&&<span className="sb-label">{item.label}</span>}
               {item.badge&&<span className={`sb-badge ${!sidebarOpen?"mini":""}`}>{item.badge}</span>}
@@ -904,7 +936,7 @@ export default function RestaurantDashboard() {
             <span className="sb-icon"><Ic n="home" s={18} c="#94A3B8"/></span>
             {sidebarOpen&&<span className="sb-label">Voir le site client</span>}
           </button>
-          <button className="sb-item sb-logout" style={{marginTop:4}} aria-label="Déconnexion" onClick={()=>{ if(!window.confirm("Se déconnecter du tableau de bord ?")) return; ["access","refresh","user"].forEach(k=>localStorage.removeItem(k)); window.location.href="/login"; }}>
+          <button className="sb-item sb-logout" style={{marginTop:4}} aria-label="Déconnexion" onClick={async()=>{ if(!(await confirmDialog({title:"Se déconnecter du tableau de bord ?",confirm:"Se déconnecter"}))) return; ["access","refresh","user"].forEach(k=>localStorage.removeItem(k)); window.location.href="/login"; }}>
             <span className="sb-icon"><Ic n="logout" s={18} c="#94A3B8"/></span>
             {sidebarOpen&&<span className="sb-label">Déconnexion</span>}
           </button>
@@ -919,14 +951,14 @@ export default function RestaurantDashboard() {
           </div>
           <div style={{display:"flex",alignItems:"center",gap:10}}>
             <OpenStateButton hours={restaurant?.hours} isOpen={isOpen} onToggle={toggleOpen}/>
-            {newOrders.length>0&&<div className="alert-pill" onClick={()=>setPage("orders")}><span className="live-dot"/>{newOrders.length} nouvelle{newOrders.length>1?"s":""}<span className="ap-long"> commande{newOrders.length>1?"s":""}</span></div>}
+            {newOrders.length>0&&<div className="alert-pill" onClick={()=>goOrders()}><span className="live-dot"/>{newOrders.length} nouvelle{newOrders.length>1?"s":""}<span className="ap-long"> commande{newOrders.length>1?"s":""}</span></div>}
             <button className="icon-btn" onClick={()=>{loadOrders();loadMenu();bump();}} aria-label="Actualiser"><Ic n="refresh" s={16} c="#64748B"/></button>
             <div className="notif-wrap">
               <button className="icon-btn" aria-label="Notifications" onClick={()=>setNotifOpen(o=>!o)} style={notifCount>0?{background:"#FFFBEB",borderColor:"#FDE68A"}:{}}>
                 <Ic n="bell" s={18} c={notifCount>0?"#D97706":"#64748B"}/>
               </button>
               {notifCount>0&&<span className="notif-badge">{notifCount}</span>}
-              {notifOpen&&<NotificationsPanel newOrders={newOrders} alerts={stockAlerts} ingredientAlerts={ingAlerts} onGo={setPage} onClose={()=>setNotifOpen(false)}/>}
+              {notifOpen&&<NotificationsPanel newOrders={newOrders} alerts={stockAlerts} ingredientAlerts={ingAlerts} onGo={(p)=>p==="orders"?goOrders():setPage(p)} onClose={()=>setNotifOpen(false)}/>}
             </div>
             <div className="ws-ind" title={wsConnected?"Mises à jour en direct":"Reconnexion en cours"} style={{display:"flex",alignItems:"center",gap:5,fontSize:12,fontWeight:600,color:wsConnected?"#10B981":"#94A3B8"}}>
               <div style={{width:7,height:7,borderRadius:"50%",background:wsConnected?"#10B981":"#E2E8F0"}}/>  
@@ -978,17 +1010,18 @@ export default function RestaurantDashboard() {
                 <div className="card-hd"><h3 className="card-title">🔴 Commandes actives</h3>
                   <div style={{display:"flex",gap:8,alignItems:"center"}}>
                     <button className="pill-btn primary" onClick={()=>setShowCounter(true)}>🧾 Vente comptoir</button>
-                    <button className="link-btn" onClick={()=>setPage("orders")}>Voir tout →</button>
+                    <button className="link-btn" onClick={()=>goOrders()}>Voir tout →</button>
                   </div>
                 </div>
-                {activeOrders.length===0?<div className="empty-msg">Aucune commande active</div>:activeOrders.slice(0,4).map(order=>{
+                {aheadOrders.length>0&&<button type="button" className="ahead-strip" data-ahead-strip onClick={()=>goOrders("ahead")}>📅 <strong>{aheadOrders.length} commande{aheadOrders.length>1?"s":""} à l'avance</strong> · la prochaine pour {pickupText(aheadOrders[0])} <span>Voir →</span></button>}
+                {todayActive.length===0?<div className="empty-msg">Aucune commande active{aheadOrders.length?" pour aujourd'hui":""}</div>:todayActive.slice(0,4).map(order=>{
                   const sc=STATUS_CONFIG[order.status]||STATUS_CONFIG.nouvelle;
                   const items=order.items||order.order_items||[];
                   return(<div key={order.id} className="order-row">
                     <div style={{display:"flex",alignItems:"center",gap:10,flex:1}}>
                       <span className="order-dot" style={{background:sc.color}}/>
                       <div><p className="order-id">#{order.number||order.id} · <strong>{order.client_name||"Client"}</strong></p>
-                        <p className="order-meta">{items.map(i=>`${i.qty||1}× ${i.name||i.item_name}`).join(", ")} · ⏱ {order.pickup_slot||"—"}</p></div>
+                        <p className="order-meta">{items.map(i=>`${i.qty||1}× ${i.name||i.item_name}`).join(", ")} · ⏱ {String(order.pickup_slot||"—").slice(0,5)}</p></div>
                     </div>
                     <span className="status-badge" style={{background:sc.bg,color:sc.color}}>{statusLabel(order)}</span>
                     {nextStep(order).next&&<button className="advance-btn" onClick={()=>advanceOrder(order.id)}>{nextStep(order).nextLabel} →</button>}
@@ -1014,9 +1047,9 @@ export default function RestaurantDashboard() {
                 <button className="btn-primary menu-add-btn" onClick={()=>setShowCounter(true)}>🧾 Encaisser une vente comptoir</button>
               </div>
               <div className="filter-row">
-                {[["active","Actives"],["nouvelle","Nouvelles"],["confirmee","Confirmées"],["en_cuisine","En cuisine"],["prete","Prêtes"],["en_livraison","En livraison"],["done","Terminées"]].map(([v,l])=>(
-                  <button key={v} className={`filter-chip ${orderFilter===v?"active":""}`} onClick={()=>setOrderFilter(v)}>
-                    {l}<span className="chip-n">{v==="active"?activeOrders.length:v==="done"?orders.filter(o=>["recuperee","annulee"].includes(o.status)).length:orders.filter(o=>o.status===v).length}</span>
+                {[["active","Actives"],...((aheadOrders.length||orderFilter==="ahead")?[["ahead","📅 À l'avance"]]:[]),["nouvelle","Nouvelles"],["confirmee","Confirmées"],["en_cuisine","En cuisine"],["prete","Prêtes"],["en_livraison","En livraison"],["done","Terminées"]].map(([v,l])=>(
+                  <button key={v} data-filter={v} className={`filter-chip ${orderFilter===v?"active":""}`} onClick={()=>setOrderFilter(v)}>
+                    {l}<span className="chip-n">{v==="active"?todayActive.length:v==="ahead"?aheadOrders.length:v==="done"?orders.filter(o=>["recuperee","annulee"].includes(o.status)).length:orders.filter(o=>o.status===v).length}</span>
                   </button>
                 ))}
               </div>
@@ -1032,11 +1065,12 @@ export default function RestaurantDashboard() {
                             <p className="oc-id">#{order.number||order.id}</p>
                             <span className="status-badge" style={{background:sc.bg,color:sc.color}}>{statusLabel(order)}</span>
                             <span className="type-badge">{TYPE_LABELS[order.order_type]||order.order_type}</span>
+                            {isAhead(order)&&order.status!=="annulee"&&<span className="type-badge" data-ahead style={{background:"#DBEAFE",color:"#1D4ED8"}}>📅 Pour {aheadDay(order)}</span>}
                             {order.payment_status==="payee"?<span className="type-badge" data-paid style={{background:"#DCFCE7",color:"#166534"}}>💳 Payée en ligne</span>
                               :order.payment_status==="remboursee"?<span className="type-badge" data-refunded style={{background:"#F1F5F9",color:"#475569"}}>↩ Remboursée</span>
                               :order.payment_method&&<span className="type-badge">{PAYMENT_LABELS[order.payment_method]}</span>}
                           </div>
-                          <p className="oc-client">{order.client_name||"Client"} · ⏱ {String(order.pickup_slot||"—").slice(0,5)}{(order.employee_name||order.created_by_name)?` · par ${order.employee_name||order.created_by_name}`:""}</p>
+                          <p className="oc-client">{order.client_name||"Client"} · ⏱ {pickupText(order)}{(order.employee_name||order.created_by_name)?` · par ${order.employee_name||order.created_by_name}`:""}</p>
                         </div>
                         <p className="oc-total">{parseFloat(order.total_price||0).toFixed(2)} €</p>
                       </div>
@@ -1060,7 +1094,7 @@ export default function RestaurantDashboard() {
                     </div>
                   );
                 })}
-                {filteredOrders.length===0&&<div className="empty-msg">Aucune commande dans cette catégorie</div>}
+                {filteredOrders.length===0&&<div className="empty-msg">{orderFilter==="active"&&aheadOrders.length?"Aucune commande pour aujourd'hui. Les commandes passées à l'avance sont dans l'onglet « À l'avance ».":"Aucune commande dans cette catégorie"}</div>}
               </div>
             </div>
           )}
@@ -1208,6 +1242,20 @@ export default function RestaurantDashboard() {
                           {maxPerSlot===""
                             ? "Illimité — aucun créneau ne sera bloqué."
                             : <>Maximum <strong>{Math.max(1,parseInt(maxPerSlot)||1)} commande{parseInt(maxPerSlot)>1?"s":""}</strong> par créneau. Au-delà, le créneau sera refusé.</>
+                          }
+                        </p>
+                      </div>
+                    </div>
+                    <div>
+                      <label className="fl" htmlFor="preorder-days">Commandes à l'avance (jours)</label>
+                      <div style={{display:"flex",alignItems:"center",gap:10}}>
+                        <input id="preorder-days" className="fi" type="text" inputMode="numeric" value={preorderDays}
+                          onChange={e=>setPreorderDays(e.target.value.replace(/[^0-9]/g,""))}
+                          style={{width:90,textAlign:"center",fontSize:16,fontWeight:700}}/>
+                        <p style={{fontSize:12,color:"#64748B",flex:1}}>
+                          {(parseInt(preorderDays)||0)===0
+                            ? "Désactivé : on ne peut commander que pendant vos heures d'ouverture, pour le jour même."
+                            : <>Vos clients peuvent commander jusqu'à <strong>{Math.min(30,parseInt(preorderDays))} jour{parseInt(preorderDays)>1?"s":""}</strong> à l'avance, même quand vous êtes fermé, pour un jour et une heure où vous êtes ouvert. Mettez 0 pendant vos congés.</>
                           }
                         </p>
                       </div>
@@ -1668,6 +1716,8 @@ const CSS = `
   .alert-banner{display:flex;align-items:center;gap:10px;background:#FEF2F2;border:1.5px solid #FECACA;color:#B91C1C;border-radius:12px;padding:10px 14px;font-size:13px;font-weight:600;margin-bottom:16px;cursor:pointer;flex-wrap:wrap;}
   .alert-banner.warn{background:#FFFBEB;border-color:#FDE68A;color:#92400E;}
   .alert-banner.ok{background:#F0FDF4;border-color:#BBF7D0;color:#166534;cursor:default;}
+  .ahead-strip{display:flex;align-items:center;gap:6px;flex-wrap:wrap;width:100%;text-align:left;background:#EFF6FF;border:1px solid #BFDBFE;border-radius:10px;padding:10px 12px;margin-bottom:10px;color:#1E40AF;font-family:inherit;font-size:13px;cursor:pointer;}
+  .ahead-strip span{margin-left:auto;font-weight:700;white-space:nowrap;}
   .notif-wrap{position:relative;}
   .notif-badge{position:absolute;top:-5px;right:-5px;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:#EF4444;color:#fff;font-size:10px;font-weight:800;display:flex;align-items:center;justify-content:center;border:2px solid #fff;pointer-events:none;}
   .notif-panel{position:absolute;top:44px;right:0;width:330px;max-width:calc(100vw - 32px);background:#fff;border:1px solid var(--border);border-radius:14px;box-shadow:var(--shadow-md);z-index:80;overflow:hidden;animation:fadeUp .2s ease;}

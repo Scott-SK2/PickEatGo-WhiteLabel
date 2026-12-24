@@ -49,6 +49,12 @@ def _ctx(order=None):
     return brand_context(order.restaurant if order is not None and order.restaurant_id else None)
 
 
+def _when(order, word):
+    """« à 12:30 » aujourd'hui ; « le mer. 25/12 à 12:30 » pour une commande passée à l'avance."""
+    label = order.pickup_label
+    return f"le {label}" if " à " in label else f"{word} {label}"
+
+
 def order_confirmation(order):
     """Récapitulatif envoyé au client dès la commande passée."""
     if not order.client or not order.client.email:
@@ -57,8 +63,8 @@ def order_confirmation(order):
     resto = order.restaurant.name if order.restaurant else "le restaurant"
     lines = [f"Bonjour {order.client.first_name},", "",
              f"Votre commande #{order.number} chez {resto} est enregistrée.",
-             (f"Livraison prévue vers {str(order.pickup_slot)[:5]} à : {order.delivery_address}." if order.order_type == "livraison"
-              else f"Retrait prévu à {str(order.pickup_slot)[:5]} ({'sur place' if order.order_type == 'sur_place' else 'à emporter'})."), "",
+             (f"Livraison prévue {_when(order, 'vers')} à : {order.delivery_address}." if order.order_type == "livraison"
+              else f"Retrait prévu {_when(order, 'à')} ({'sur place' if order.order_type == 'sur_place' else 'à emporter'})."), "",
              _order_lines(order)]
     if order.discount_amount:
         lines += [f"  {order.discount_label} : −{order.discount_amount:.2f} €"]
@@ -69,6 +75,29 @@ def order_confirmation(order):
         lines += [f"Votre note : {order.note}", ""]
     lines += [f"Vous recevrez un e-mail quand elle sera prête. Suivi en direct sur {brand['app_name']}.", "", "Bon appétit !", brand["signature"]]
     _send(brand_subject(f"Commande #{order.number} enregistrée — {resto}", brand), "\n".join(lines), order.client.email,
+          from_email=brand["from_email"])
+
+
+def order_cancelled(order):
+    """Trace écrite d'une annulation : qui a annulé, quand, et ce qu'il advient du paiement par carte."""
+    if not order.client or not order.client.email:
+        return
+    from django.utils import timezone
+    brand = _ctx(order)
+    resto = order.restaurant.name if order.restaurant else "le restaurant"
+    when = timezone.localtime(order.cancelled_at or timezone.now()).strftime("%d/%m/%Y à %H:%M")
+    who = "à votre demande" if order.cancelled_by == "client" else f"par {resto}"
+    lines = [f"Bonjour {order.client.first_name},", "",
+             f"Votre commande #{order.number} chez {resto} a été annulée {who}, le {when}.", "",
+             _order_lines(order), f"  Total : {order.total_price:.2f} €", ""]
+    if order.payment_status == "remboursee":
+        lines += ["Votre paiement par carte est remboursé intégralement. Il réapparaît sur votre compte sous quelques jours ouvrables.", ""]
+    elif order.payment_status == "payee":
+        lines += ["Votre paiement par carte sera remboursé par le restaurant. Contactez-le si le remboursement tarde.", ""]
+    else:
+        lines += ["Rien n'a été débité.", ""]
+    lines += [f"Cette commande reste visible dans « Mes commandes » sur {brand['app_name']}.", "", brand["signature"]]
+    _send(brand_subject(f"Commande #{order.number} annulée — {resto}", brand), "\n".join(lines), order.client.email,
           from_email=brand["from_email"])
 
 

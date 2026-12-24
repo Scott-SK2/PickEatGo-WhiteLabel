@@ -59,6 +59,7 @@ export function heroEmojis(rest) {
 export function SingleHome({ rest, brand, reviews = [], reviewsLoading = false, onOrder, onAbout, onLightbox, onMenu }) {
   if (!rest) return null;
   const open = rest.open;
+  const canOrder = rest.canOrder ?? open;          // fermé pour l'instant, mais commande à l'avance possible
   const label = rest.openLabel || (open ? "Ouvert" : "Fermé");
   const hours = Array.isArray(rest.hours) ? [...rest.hours].sort((a, b) => a.day_of_week - b.day_of_week) : [];
   const gallery = rest.gallery || [];
@@ -91,10 +92,10 @@ export function SingleHome({ rest, brand, reviews = [], reviewsLoading = false, 
             {rest.rating ? <span>★ {rest.rating} ({rest.total_orders || 0} commandes)</span> : <span>Nouveau</span>}
             <span>⏱ {rest.prepTime || `~${rest.prep_time_avg || 15} min`}</span>
           </div>
-          <button className="sh-order-btn" onClick={open ? onOrder : onMenu}>
-            {open ? "Commander" : label.startsWith("Fermé") ? `${label} · voir la carte` : "Voir la carte"} →
+          <button className="sh-order-btn" onClick={canOrder ? onOrder : onMenu}>
+            {open ? "Commander" : canOrder ? "Commander à l'avance" : label.startsWith("Fermé") ? `${label} · voir la carte` : "Voir la carte"} →
           </button>
-          {!open && <p className="sh-closed-hint">Le restaurant n'accepte pas de commande pour le moment. La carte reste consultable.</p>}
+          {!open && <p className="sh-closed-hint">{canOrder ? "Le restaurant est fermé pour le moment : vous pouvez déjà commander pour un autre jour." : "Le restaurant n'accepte pas de commande pour le moment. La carte reste consultable."}</p>}
         </div>
       </section>
 
@@ -151,7 +152,7 @@ export function SingleHome({ rest, brand, reviews = [], reviewsLoading = false, 
         {reviews.length > 3 && <button className="sh-link-btn" onClick={onAbout}>Voir les {reviews.length} avis →</button>}
       </section>
 
-      {open && <div className="pub-cta"><button className="pub-cta-btn" onClick={onOrder}>Commander maintenant</button></div>}
+      {canOrder && <div className="pub-cta"><button className="pub-cta-btn" onClick={onOrder}>{open ? "Commander maintenant" : "Commander à l'avance"}</button></div>}
     </div>
   );
 }

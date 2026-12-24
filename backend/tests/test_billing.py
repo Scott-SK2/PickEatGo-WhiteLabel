@@ -224,6 +224,15 @@ def plan(db):
     return Plan.objects.filter(is_featured=True).first() or Plan.objects.create(name="Pro", price=Decimal("69.00"), is_featured=True)
 
 
+def other_client(n):
+    """Un autre client connecté (un même client qui repasse commande fait abandonner sa page de paiement précédente)."""
+    from rest_framework.test import APIClient
+    user = User.objects.create_user(email=f"client{n}@example.com", password="Essai-1234", first_name="Client", last_name=str(n), phone="0470")
+    c = APIClient()
+    c.force_authenticate(user)
+    return c
+
+
 def place(client, restaurant, dish, qty=2, **extra):
     return client.post("/api/v1/orders/", {"restaurant": str(restaurant.id), "order_type": "emporter", "pickup_slot": "23:59",
                                            "pickup_date": timezone.localdate().isoformat(),
@@ -517,8 +526,8 @@ class TestWebhookAndReconciliation:
 
     def test_lost_notification_is_caught_up_when_the_restaurant_looks(self, as_client, owner, restaurant, dish, account, stripe):
         paid = place(as_client, restaurant, dish, qty=1, pay_online=True).data["id"]
-        gone = place(as_client, restaurant, dish, qty=1, pay_online=True).data["id"]
-        fresh = place(as_client, restaurant, dish, qty=1, pay_online=True).data["id"]
+        gone = place(other_client(2), restaurant, dish, qty=1, pay_online=True).data["id"]
+        fresh = place(other_client(3), restaurant, dish, qty=1, pay_online=True).data["id"]
         stripe.pay(OrderPayment.objects.get(order_id=paid).session_id)
         old = timezone.now() - timedelta(minutes=40)
         OrderPayment.objects.filter(order_id__in=[paid, gone]).update(created_at=old, expires_at=old + timedelta(minutes=31))
@@ -629,6 +638,13 @@ class TestSubscription:
         for action in ("change", "cancel", "resume", "portal"):
             r = owner.post(f"{BASE}subscription/{action}/", {"restaurant": str(restaurant.id), "plan": str(plan.id)}, format="json")
             assert r.status_code == 502, action
+
+    def test_overview_closes_expired_payment_pages(self, as_admin, as_client, restaurant, dish, account, stripe):
+        oid = place(as_client, restaurant, dish, qty=1, pay_online=True).data["id"]
+        old = timezone.now() - timedelta(minutes=40)
+        OrderPayment.objects.filter(order_id=oid).update(created_at=old, expires_at=old + timedelta(minutes=31))
+        data = as_admin.get(f"{BASE}admin/").data
+        assert [p["status_display"] for p in data["payments"]] == ["Abandonné par le client"]
 
     def test_stripe_notifications_update_the_subscription(self, api_client, owner, as_client, as_admin, restaurant, dish, stripe, plan):
         sub = self._subscribed(owner, restaurant, stripe, plan)
@@ -750,9 +766,13 @@ class TestBackOffice:
 
     def test_overview_lists_payments(self, as_admin, as_client, restaurant, dish, account, stripe):
         paid_order(as_client, stripe, restaurant, dish)
-        place(as_client, restaurant, dish, qty=1, pay_online=True)               # en attente : listée ; abandonnée : non
+        left = place(as_client, restaurant, dish, qty=1, pay_online=True).data["id"]          # page de paiement quittée sans payer…
+        place(as_client, restaurant, dish, qty=1, pay_online=True)                            # …puis le client repasse commande
         data = as_admin.get(f"{BASE}admin/").data
-        assert sorted(p["status"] for p in data["payments"]) == ["paid", "pending"]
+        assert sorted(p["status"] for p in data["payments"]) == ["cancelled", "paid", "pending"]
+        labels = {p["status"]: p["status_display"] for p in data["payments"]}
+        assert labels["cancelled"] == "Abandonné par le client" and labels["pending"] == "Paiement en cours"
+        assert Order.objects.get(pk=left).payment_status == Order.PAY_ABANDONED               # fermée tout de suite, sans attendre l'expiration
         row = data["restaurants"][0]
         assert row["paid_orders"] == 1 and row["paid_total"] == "25.00"
 

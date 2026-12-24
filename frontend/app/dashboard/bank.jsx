@@ -12,6 +12,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { get, post, downloadFile, fmtDate, fmtDateTime, todayISO, Ic } from "./shared";
 import { SalesPage } from "./management";
+import { confirmDialog } from "../../lib/confirm";
 
 export const BANK_OPEN_KEY = "pickeatgo_bank_open";        // posé par la page de retour de Ponto : ouvrir l'onglet Banque
 export const BANK_NOTICE_KEY = "pickeatgo_bank_notice";    // message à afficher une fois au retour
@@ -151,7 +152,7 @@ function BankPage({ restaurant, state, setState, showToast }) {
     catch (e) { showToast(e.message, "error"); setWorking(false); }
   };
   const disconnect = async () => {
-    if (!window.confirm("Déconnecter votre banque ?\n\nL'application n'aura plus accès à vos comptes, et les soldes et mouvements déjà importés seront effacés d'ici. Vous pourrez la reconnecter plus tard.")) return;
+    if (!(await confirmDialog({ title: "Déconnecter votre banque ?", message: "L'application n'aura plus accès à vos comptes, et les soldes et mouvements déjà importés seront effacés d'ici.\n\nVous pourrez la reconnecter plus tard.", confirm: "Déconnecter", danger: true }))) return;
     setWorking(true);
     try { const r = await post("/banking/disconnect/", { restaurant: restaurant.id }); setState(r); showToast(r.detail, r.confirmed ? "success" : "error"); }
     catch (e) { showToast(e.message, "error"); }

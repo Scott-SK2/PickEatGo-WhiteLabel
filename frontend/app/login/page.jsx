@@ -55,6 +55,7 @@ export default function LoginPage() {
   const [showPwd, setShowPwd] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError]     = useState("");
+  const [emailTaken, setEmailTaken] = useState(false);     // inscription avec une adresse qui a déjà un compte
   const [newUserToken, setNewUserToken] = useState(null);
 
   const [loginForm, setLoginForm] = useState({ email: "", password: "" });
@@ -101,7 +102,7 @@ export default function LoginPage() {
   };
 
   const handleRegister = async (e) => {
-    e.preventDefault(); setError("");
+    e.preventDefault(); setError(""); setEmailTaken(false);
     if (!regForm.phone.trim()) { setError("Le numéro de téléphone est obligatoire"); return; }
     if (regForm.password !== regForm.password2) { setError("Les mots de passe ne correspondent pas"); return; }
     setLoading(true);
@@ -117,6 +118,8 @@ export default function LoginPage() {
       if (role === "restaurateur" && !single) { setNewUserToken(data.access); setStep("create_restaurant"); }
       else { const d = await login(regForm.email, regForm.password); router.push(getHomeRoute(d.user)); }
     } catch(err) {
+      // Adresse déjà inscrite : plutôt qu'une erreur, on propose directement de se connecter ou de refaire le mot de passe
+      if ([].concat(err?.email || []).some(m => /existe déjà/i.test(String(m)))) { setEmailTaken(true); return; }
       setError(Object.values(err||{}).flat().join(" · ") || "Erreur lors de l'inscription");
     } finally { setLoading(false); }
   };
@@ -214,7 +217,7 @@ export default function LoginPage() {
                 <input className="input" placeholder="Dupont" value={regForm.last_name} onChange={e=>setR("last_name",e.target.value)} required/></div>
             </div>
             <div className="field"><label className="label">Email *</label>
-              <input className="input" type="email" placeholder="votre@email.com" value={regForm.email} onChange={e=>setR("email",e.target.value)} required/></div>
+              <input className="input" type="email" placeholder="votre@email.com" value={regForm.email} onChange={e=>{setR("email",e.target.value);setEmailTaken(false);}} required/></div>
 
             {/* Téléphone obligatoire + visibilité */}
             <div className="field">
@@ -249,6 +252,16 @@ export default function LoginPage() {
               <input className="input" type="password" placeholder="••••••••" value={regForm.password2} onChange={e=>setR("password2",e.target.value)} required/></div>
 
             {error&&<div className="error-msg">⚠️ {error}</div>}
+            {emailTaken&&(
+              <div className="taken-box" role="alert" data-email-taken>
+                <p><strong>Vous avez déjà un compte</strong> avec l'adresse <span style={{overflowWrap:"anywhere"}}>{regForm.email}</span>.</p>
+                <p>Connectez-vous avec cette adresse. Si vous ne retrouvez plus votre mot de passe, nous vous envoyons un lien pour en choisir un nouveau.</p>
+                <div className="taken-actions">
+                  <button type="button" className="btn-primary" onClick={()=>{setLoginForm(f=>({...f,email:regForm.email}));setEmailTaken(false);setError("");setStep("login");}}>Me connecter</button>
+                  <button type="button" className="btn-secondary" onClick={()=>{setForgotEmail(regForm.email);setForgotMsg("");setEmailTaken(false);setError("");setStep("forgot");}}>Mot de passe oublié</button>
+                </div>
+              </div>
+            )}
             {role==="restaurateur"&&!single&&<div className="info-box">🏪 Après l'inscription, vous créerez votre restaurant</div>}
             <button type="submit" className="btn-primary" disabled={loading}>
               {loading?<div className="spinner"/>:role==="restaurateur"&&!single?"Continuer →":"Créer mon compte"}
@@ -335,6 +348,10 @@ const CSS = `
   .divider{display:flex;align-items:center;gap:10px;margin:20px 0;}
   .divider::before,.divider::after{content:'';flex:1;height:1px;background:#E2E8F0;}
   .divider span{font-size:12px;color:#94A3B8;white-space:nowrap;}
+  .taken-box{background:#EFF6FF;border:1.5px solid #BFDBFE;color:#1E3A8A;border-radius:12px;padding:14px;font-size:13.5px;line-height:1.5;margin-bottom:12px;}
+  .taken-box p+p{margin-top:6px;}
+  .taken-actions{display:flex;flex-direction:column;gap:8px;margin-top:12px;}
+  .taken-actions button{margin:0;}
   .error-msg{background:#FEF2F2;border:1.5px solid #FECACA;color:#DC2626;border-radius:10px;padding:10px 14px;font-size:13px;font-weight:600;margin-bottom:12px;}
   .info-box{background:#EFF6FF;border:1.5px solid #BFDBFE;color:#1D4ED8;border-radius:10px;padding:10px 14px;font-size:13px;margin-bottom:16px;line-height:1.5;}
   .step-badge{background:#FFF0E8;color:#FF6B2C;font-size:12px;font-weight:700;padding:4px 12px;border-radius:20px;display:inline-block;margin-bottom:12px;}

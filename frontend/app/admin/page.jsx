@@ -7,6 +7,7 @@ import { apiFetch as coreFetch } from "../../lib/api";
 import { useBrand } from "../../lib/BrandContext";
 import InstanceCard, { useInstanceInfo } from "./instance";
 import BillingAdmin, { BILLING_ADMIN_CSS } from "./billing";
+import { confirmDialog } from "../../lib/confirm";
 
 const API = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api/v1";
 
@@ -286,7 +287,7 @@ export default function AdminDashboard() {
             <div className="sb-av">{user.first_name?.[0]||"A"}</div>
             {sidebarOpen&&<div><p className="sb-admin-name">{user.first_name} {user.last_name}</p><p className="sb-admin-role">{single?`Éditeur · ${brandCtx.platformName}`:"Super administrateur"}</p></div>}
           </div>
-          <button className="sb-item sb-logout" style={{marginTop:4}} aria-label="Déconnexion" onClick={()=>{if(!window.confirm("Se déconnecter de la console ?"))return;logout();window.location.href="/login";}}>
+          <button className="sb-item sb-logout" style={{marginTop:4}} aria-label="Déconnexion" onClick={async()=>{if(!(await confirmDialog({title:"Se déconnecter de la console ?",confirm:"Se déconnecter"})))return;logout();window.location.href="/login";}}>
             <span className="sb-icon"><Ic n="logout" s={18} c="#94A3B8"/></span>
             {sidebarOpen&&<span className="sb-label">Déconnexion</span>}
           </button>

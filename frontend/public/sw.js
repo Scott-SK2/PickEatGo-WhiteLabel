@@ -30,7 +30,9 @@ self.addEventListener("notificationclick", (event) => {
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
       const same = list.find((c) => c.url && new URL(c.url).pathname === new URL(url, self.location.origin).pathname) || list[0];
       if (same && "focus" in same) {
-        return Promise.resolve(same.navigate ? same.navigate(url) : null).catch(() => self.clients.openWindow(url)).then(() => same.focus());
+        // L'application est déjà ouverte : on lui dit aussi quoi afficher (une adresse identique ne recharge rien)
+        return Promise.resolve(same.navigate ? same.navigate(url) : null).catch(() => self.clients.openWindow(url))
+          .then(() => same.focus()).then((c) => { (c || same).postMessage({ type: "pickeatgo-open", url }); });
       }
       return self.clients.openWindow(url);
     })

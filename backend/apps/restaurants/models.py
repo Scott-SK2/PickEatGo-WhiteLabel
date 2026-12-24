@@ -50,6 +50,7 @@ class Restaurant(models.Model):
     slot_interval      = models.PositiveIntegerField(default=15, help_text="Minutes entre créneaux")
     prep_time_avg      = models.PositiveIntegerField(default=15, help_text="Temps moyen de préparation (min)")
     max_orders_per_slot = models.PositiveIntegerField(null=True, blank=True, help_text="Nb max de commandes par créneau (null = illimité)")
+    preorder_days   = models.PositiveSmallIntegerField(default=7, help_text="Commandes à l'avance : nombre de jours proposés au client (0 = désactivé)")
     is_featured     = models.BooleanField(default=False)
 
     # Modes de commande proposés aux clients
@@ -149,6 +150,27 @@ class Restaurant(models.Model):
     @property
     def is_open_now(self):
         return self.open_state()[0]
+
+    PREORDER_MAX_DAYS = 30
+
+    def serves_at(self, day, at):
+        """
+        Les horaires couvrent-ils ce jour et cette heure ? → (oui ?, raison lisible).
+        Sert aux commandes passées à l'avance : l'interrupteur « ouvert / fermé » ne vaut que pour l'instant présent.
+        Sans horaires configurés pour ce jour, tout est accepté.
+        """
+        rows = [h for h in self.hours.all() if h.day_of_week == day.weekday()]
+        h = rows[0] if rows else None
+        if h is None:
+            return True, ""
+        label = f"{self.DAY_SHORT[day.weekday()].lower()}. {day.strftime('%d/%m')}"
+        if not h.is_open:
+            return False, f"Le restaurant est fermé le {label}."
+        o, c = h.open_time, h.close_time
+        inside = (at >= o or at <= c) if c <= o else (o <= at <= c)      # c <= o : ferme après minuit
+        if not inside:
+            return False, f"Le {label}, le restaurant sert de {o.strftime('%H:%M')} à {c.strftime('%H:%M')}."
+        return True, ""
 
     @property
     def open_status(self):

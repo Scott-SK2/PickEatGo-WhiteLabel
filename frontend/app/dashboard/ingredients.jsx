@@ -6,6 +6,7 @@
  */
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { get, post, patch, del, downloadFile, money, qty, fmtDateTime, Ic, UNIT_LABELS, REASON_LABELS, REASON_COLORS } from "./shared";
+import { confirmDialog } from "../../lib/confirm";
 
 const EMPTY_ING = { name: "", unit: "pc", unit_cost: "", low_stock_threshold: "", supplier: "", reorder_qty: "", stock_qty: "" };
 const EMPTY_SUP = { name: "", contact_name: "", phone: "", email: "", note: "" };
@@ -194,12 +195,12 @@ export function IngredientsPage({ restaurant, ingredients, suppliers, onIngredie
 
   const upsert = (ing) => onIngredientsChange(prev => prev.some(i => i.id === ing.id) ? prev.map(i => i.id === ing.id ? ing : i) : [...prev, ing]);
   const removeIng = async (i) => {
-    if (!confirm(`Supprimer « ${i.name} » ?`)) return;
+    if (!(await confirmDialog({ title: `Supprimer « ${i.name} » ?`, confirm: "Supprimer", danger: true }))) return;
     try { await del(`/menus/ingredients/${i.id}/`); onIngredientsChange(prev => prev.filter(x => x.id !== i.id)); showToast("Ingrédient supprimé"); }
     catch (e) { showToast(e.message, "error"); }
   };
   const removeSup = async (s) => {
-    if (!confirm(`Supprimer le fournisseur « ${s.name} » ? Les ingrédients liés seront conservés sans fournisseur.`)) return;
+    if (!(await confirmDialog({ title: `Supprimer le fournisseur « ${s.name} » ?`, message: "Les ingrédients liés seront conservés sans fournisseur.", confirm: "Supprimer", danger: true }))) return;
     try { await del(`/menus/suppliers/${s.id}/`); onSuppliersChange(prev => prev.filter(x => x.id !== s.id)); onIngredientsChange(prev => prev.map(i => i.supplier === s.id ? { ...i, supplier: null, supplier_name: null } : i)); showToast("Fournisseur supprimé"); }
     catch (e) { showToast(e.message, "error"); }
   };
